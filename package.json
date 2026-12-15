@@ -1,0 +1,15 @@
+{
+  "name": "disc-golf",
+  "version": "1.0.0",
+  "private": true,
+  "description": "3D Disc Golf — eight 9-hole courses",
+  "scripts": {
+    "start": "node scripts/build-single.mjs && node serve.js --open",
+    "serve": "node serve.js",
+    "build:wavedash": "node scripts/build-wavedash.mjs",
+    "preview:dist": "node serve.js --dir dist",
+    "test": "node test/course-layout.mjs && node test/flight-physics.mjs && node test/flight-convergence.mjs && node test/music-engine.mjs && node test/disc-bag.mjs && node test/platform-wavedash.mjs",
+    "build:single": "node scripts/build-single.mjs",
+    "playtest": "node serve.js --open --path \"/?playtest\""
+  }
+}

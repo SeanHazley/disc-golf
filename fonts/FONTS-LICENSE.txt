@@ -1,0 +1,9 @@
+Bundled fonts (Latin and Latin Extended subsets, downloaded from Google Fonts):
+
+  Big Shoulders Display  - The Big Shoulders Project Authors
+  JetBrains Mono         - The JetBrains Mono Project Authors
+  Outfit                 - The Outfit Project Authors
+
+All three are licensed under the SIL Open Font License, Version 1.1,
+which allows bundling them with software, including commercial games.
+Full license text: https://openfontlicense.org/open-font-license-official-text/

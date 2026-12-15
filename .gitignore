@@ -1,0 +1,11 @@
+# Build outputs (regenerate with npm run build:wavedash / build:single)
+dist/
+wavedash-submission/*.zip
+
+# Old pre-revamp copy of the game, kept locally only
+_backup-pre-revamp/
+
+node_modules/
+*.log
+.DS_Store
+Thumbs.db

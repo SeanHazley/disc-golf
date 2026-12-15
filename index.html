@@ -1,0 +1,674 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Disc Golf</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23ff6b2c'/%3E%3Ccircle cx='32' cy='32' r='19' fill='none' stroke='%23f3ead6' stroke-width='4'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%2317231b'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="./styles.css?v=20261215-tutorial" />
+  <link rel="stylesheet" href="./fonts/fonts.css" />
+  <link rel="modulepreload" href="./vendor/three.module.js" />
+  <link rel="modulepreload" href="./src/game.js?v=20261215-tutorial" />
+  <link rel="modulepreload" href="./src/world.js" />
+  <link rel="modulepreload" href="./src/course.js" />
+  <link rel="modulepreload" href="./src/flight.js" />
+  <link rel="modulepreload" href="./src/music.js" />
+  <link rel="modulepreload" href="./src/platform.js" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./vendor/three.module.js"
+    }
+  }
+  </script>
+</head>
+<body data-course="pumpkin">
+  <canvas id="view"></canvas>
+
+  <div id="vignette"></div>
+
+  <!-- Shared SVG defs: pre-baked organic topographic contours (zero runtime SVG filter cost) -->
+  <svg class="svg-defs" width="0" height="0" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="topo-rings" viewBox="0 0 800 800">
+        <g fill="none" stroke="currentColor" stroke-width="1.4">
+          <path d="M285 314Q290 323 290 330Q290 338 286 343Q282 349 274 351Q266 353 256 351Q245 349 236 344Q226 339 218 331Q210 324 206 315Q202 307 202 299Q202 292 206 287Q210 281 218 279Q225 277 235 279Q244 280 254 285Q264 291 272 298Q280 306 285 314Z" />
+          <path d="M325 307Q334 324 335 339Q335 355 326 365Q317 376 300 381Q284 385 263 383Q242 381 222 371Q203 361 188 345Q174 330 167 313Q161 296 161 281Q162 267 170 256Q179 245 194 240Q208 235 227 237Q246 239 265 249Q285 259 300 275Q316 290 325 307Z" />
+          <path d="M370 302Q377 321 379 338Q380 355 375 369Q369 383 357 392Q345 402 327 408Q309 414 287 415Q266 417 244 413Q221 410 201 399Q180 389 165 373Q149 358 140 340Q130 321 126 304Q122 286 123 271Q124 256 129 243Q135 231 145 220Q156 209 172 202Q187 194 206 191Q225 189 245 193Q265 197 285 208Q304 219 321 234Q338 249 351 266Q363 284 370 302Z" />
+          <path d="M411 288Q419 313 419 337Q419 361 411 381Q404 400 387 413Q370 426 345 434Q321 442 293 446Q264 450 235 448Q205 445 178 432Q151 420 131 398Q112 377 102 352Q91 327 89 304Q86 280 88 261Q91 242 99 225Q107 209 122 194Q136 178 158 166Q179 153 204 147Q228 140 255 145Q281 149 306 163Q332 177 354 197Q375 217 390 240Q404 263 411 288Z" />
+          <path d="M452 272Q457 304 456 337Q455 369 444 395Q433 420 411 435Q389 451 359 461Q328 471 294 478Q260 486 224 485Q188 485 155 471Q121 456 97 429Q73 401 63 369Q52 337 52 308Q52 279 56 255Q61 231 71 211Q81 191 101 171Q121 151 148 132Q176 113 206 102Q236 92 268 96Q299 100 331 118Q362 136 388 160Q415 184 430 212Q446 240 452 272Z" />
+          <path d="M491 256Q493 296 490 338Q486 381 473 413Q459 444 431 462Q403 480 368 492Q332 504 295 514Q257 524 216 527Q175 529 134 513Q93 497 64 463Q34 430 24 391Q14 353 16 317Q19 281 25 252Q31 222 43 198Q56 173 82 149Q107 125 142 100Q176 75 211 60Q245 44 281 49Q317 53 354 75Q392 97 423 125Q455 153 471 184Q488 216 491 256Z" />
+          <path d="M528 242Q528 290 522 343Q516 396 499 434Q483 473 449 493Q415 514 375 528Q335 542 296 554Q256 567 211 570Q166 574 117 556Q69 538 34 499Q-2 461 -13 417Q-25 373 -20 330Q-15 287 -8 249Q-1 212 14 183Q28 154 61 125Q94 96 135 66Q176 37 214 19Q253 1 292 6Q330 11 374 37Q418 64 456 95Q495 126 512 160Q529 194 528 242Z" />
+          <path d="M565 232Q561 287 554 350Q546 412 527 458Q507 503 467 527Q426 550 383 567Q340 584 299 598Q257 612 209 615Q161 619 105 599Q50 578 8 535Q-34 491 -48 444Q-62 396 -56 345Q-50 294 -43 246Q-35 198 -19 164Q-3 129 37 97Q77 64 125 31Q172 -2 214 -21Q256 -39 298 -33Q340 -26 390 5Q439 36 485 70Q531 103 551 140Q570 177 565 232Z" />
+          <path d="M602 226Q595 287 587 358Q579 428 557 480Q535 531 488 559Q441 586 394 608Q347 631 304 645Q260 658 209 659Q157 660 95 637Q33 614 -15 566Q-63 518 -81 469Q-98 420 -93 360Q-88 300 -81 240Q-74 181 -56 141Q-38 101 9 64Q57 26 110 -9Q164 -43 210 -59Q256 -75 301 -66Q346 -58 402 -23Q457 12 511 48Q564 85 586 125Q608 165 602 226Z" />
+          <path d="M661 641Q661 647 659 653Q656 658 651 663Q646 667 640 669Q634 671 627 671Q620 671 614 668Q608 666 604 662Q600 658 599 653Q597 648 600 643Q602 638 607 634Q612 630 619 627Q627 624 634 623Q641 623 648 625Q654 627 657 631Q661 636 661 641Z" />
+          <path d="M701 632Q701 647 694 662Q687 676 676 686Q665 696 652 700Q639 703 624 702Q610 700 596 694Q582 688 572 679Q561 670 556 659Q552 649 556 637Q561 626 573 616Q585 605 603 598Q620 591 638 588Q656 586 671 590Q685 594 693 605Q701 616 701 632Z" />
+          <path d="M739 627Q738 648 729 668Q721 689 709 704Q697 719 684 727Q670 735 656 736Q641 738 625 734Q609 731 592 725Q575 718 559 709Q543 700 530 687Q517 675 511 661Q505 647 508 633Q512 618 524 605Q536 592 555 581Q573 569 595 561Q616 552 638 549Q661 545 680 547Q700 550 714 560Q729 570 735 588Q741 605 739 627Z" />
+          <path d="M776 618Q773 650 762 679Q750 709 735 730Q719 751 702 761Q685 771 666 773Q647 774 627 770Q606 765 584 756Q562 747 539 734Q516 722 497 704Q477 685 467 664Q457 643 462 622Q466 601 483 583Q500 565 524 550Q548 534 576 522Q604 511 634 506Q664 500 691 504Q719 507 739 521Q760 535 769 561Q778 586 776 618Z" />
+          <path d="M810 609Q809 651 795 689Q781 728 762 754Q743 781 722 794Q702 808 678 811Q654 814 628 809Q603 804 575 793Q548 782 519 765Q490 749 464 723Q438 698 425 667Q411 636 417 608Q422 580 444 557Q466 534 494 514Q523 494 555 480Q588 465 625 460Q662 455 698 459Q734 464 760 482Q787 500 799 534Q812 567 810 609Z" />
+        </g>
+      </symbol>
+    </defs>
+  </svg>
+
+  <div id="hud" class="hidden">
+    <header id="topbar">
+      <div class="chip hole-chip">
+        <span class="hole-flag" aria-hidden="true"></span>
+        <div class="hole-copy">
+          <span class="kicker" id="hole-kicker">Hole 1</span>
+          <strong id="hole-name">The Welcome</strong>
+          <span class="meta" id="hole-meta">Par 3 · 191 ft</span>
+        </div>
+      </div>
+
+      <div class="chip scores" role="button" tabindex="0" title="Live Scorecard (G)">
+        <div>
+          <span class="kicker">Throw</span>
+          <strong id="stroke-readout">1</strong>
+        </div>
+        <div>
+          <span class="kicker">To pin</span>
+          <strong id="dist-readout">191 ft</strong>
+        </div>
+        <div>
+          <span class="kicker">Round</span>
+          <strong id="total-readout">E</strong>
+        </div>
+        <div>
+          <span class="kicker">Lie</span>
+          <strong id="lie-readout">Tee Pad</strong>
+        </div>
+      </div>
+
+      <div id="streak-badge" class="chip streak-chip hidden">
+        <span class="kicker">Streak</span>
+        <strong id="streak-readout">2×</strong>
+      </div>
+
+      <div class="chip wind" id="wind-chip">
+        <div class="wind-dial" aria-hidden="true">
+          <svg id="wind-arrow" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true">
+            <path d="M12 3.2L16.4 12.6L12 10.3L7.6 12.6L12 3.2Z" fill="currentColor" />
+            <line x1="12" y1="9.8" x2="12" y2="20.2" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+          </svg>
+        </div>
+        <div class="wind-copy">
+          <span class="kicker">Wind · <span id="wind-dir-label" class="wind-dir-label">Calm</span></span>
+          <strong id="wind-readout">2 mph →</strong>
+        </div>
+      </div>
+
+      <div class="hud-actions">
+        <button id="hud-rethrow-btn" type="button" class="chip menu-chip" title="Mulligan: retry last shot (Backspace)">Retry</button>
+        <button id="hud-map-btn" type="button" class="chip menu-chip" title="Course Map (M)">Map</button>
+        <button id="hud-music-btn" type="button" class="chip menu-chip music-chip" title="Toggle Music (N)" aria-label="Toggle Music" aria-pressed="true"><span class="music-icon" aria-hidden="true">♪</span><span id="music-track-label" class="music-label">Music</span></button>
+        <button id="hud-settings-btn" type="button" class="chip menu-chip icon-chip" title="Settings &amp; Audio (O)" aria-label="Settings">⚙</button>
+        <button id="hud-help-btn" type="button" class="chip menu-chip icon-chip" title="Controls &amp; Flight Guide (?)" aria-label="Help">?</button>
+        <button id="hud-menu-btn" type="button" class="chip menu-chip">Menu</button>
+      </div>
+    </header>
+
+    <canvas id="minimap" width="168" height="168" aria-label="Course map"></canvas>
+
+    <div id="flight-telemetry" class="flight-telemetry hidden" aria-live="polite">
+      <span class="ft-item"><span class="ft-k">Dist</span><strong id="ft-dist">0 ft</strong></span>
+      <span class="ft-item"><span class="ft-k">Peak</span><strong id="ft-apex">0 ft</strong></span>
+      <span class="ft-item"><span class="ft-k">Speed</span><strong id="ft-speed">0 mph</strong></span>
+    </div>
+
+    <div id="cam-controls" class="cam-controls" role="toolbar" aria-label="Camera controls">
+      <button id="cam-free-btn" type="button" class="cam-btn" title="Toggle Free Orbit Camera (C)">Orbit <kbd>C</kbd></button>
+      <button id="cam-fit-btn" type="button" class="cam-btn" title="Frame Entire Trajectory (V)">Fit arc <kbd>V</kbd></button>
+      <span class="cam-sep" aria-hidden="true"></span>
+      <button id="cam-zoom-out-btn" type="button" class="cam-btn cam-icon" aria-label="Zoom out" title="Zoom out (−)">−</button>
+      <button id="cam-zoom-in-btn" type="button" class="cam-btn cam-icon" aria-label="Zoom in" title="Zoom in (+)">+</button>
+      <span class="cam-sep" aria-hidden="true"></span>
+      <button id="cam-peek-btn" type="button" class="cam-btn" title="Peek at Basket Green (L or Tab)">Peek pin <kbd>L</kbd></button>
+      <button id="cam-reset-btn" type="button" class="cam-btn" title="Reset Camera (R)">Reset <kbd>R</kbd></button>
+    </div>
+
+    <div id="toast" class="hidden"></div>
+
+    <aside id="throw-panel">
+      <div class="panel-header">
+        <div class="panel-heading">
+          <span class="kicker">Shot</span>
+          <p class="panel-title" id="shot-kind">Drive</p>
+        </div>
+        <div class="disc-attitude" title="Live disc release angle">
+          <svg id="disc-tilt-svg" viewBox="0 0 120 42" width="108" height="38" aria-hidden="true">
+            <line x1="10" y1="21" x2="110" y2="21" class="tilt-horizon" />
+            <line x1="60" y1="6" x2="60" y2="36" class="tilt-axis" />
+            <g id="disc-tilt-wing">
+              <path
+                class="disc-profile-body"
+                d="M22 21.4 C24.5 18.2 31.5 16.7 43 16.2 Q60 15.5 77 16.2 C88.5 16.7 95.5 18.2 98 21.4 L92.8 24.4 L88.2 21.7 L31.8 21.7 L27.2 24.4 Z"
+              />
+              <path
+                class="disc-profile-sheen"
+                d="M34 17.5 Q60 16.5 86 17.5"
+              />
+            </g>
+          </svg>
+        </div>
+      </div>
+
+      <div id="style-toggle" class="style-toggle" role="group" aria-label="Throw style">
+        <button type="button" class="style-btn active" data-hand="rhbh" title="Right-Hand Backhand (F)">Backhand</button>
+        <button type="button" class="style-btn" data-hand="rhfh" title="Right-Hand Forehand (F)">Forehand</button>
+      </div>
+
+      <div class="simple-controls">
+        <div id="simple-bag" class="simple-row" role="group" aria-label="Disc">
+          <button type="button" class="simple-btn" data-sdisc="putter" title="Putter (1)"><i class="disc-dot" style="--dot:#38bdf8"></i>Putter</button>
+          <button type="button" class="simple-btn" data-sdisc="midrange" title="Midrange (2)"><i class="disc-dot" style="--dot:#34d399"></i>Mid</button>
+          <button type="button" class="simple-btn" data-sdisc="driver" title="Driver (3)"><i class="disc-dot" style="--dot:#f43f5e"></i>Driver</button>
+        </div>
+        <div id="simple-shape" class="simple-row" role="group" aria-label="Shot shape">
+          <button type="button" class="simple-btn shape-btn" data-shape="hyzer" title="Hyzer (Q)"><svg viewBox="0 0 40 16" aria-hidden="true"><path d="M4 14 Q18 12 24 6 Q28 2 36 2" /></svg>Hyzer</button>
+          <button type="button" class="simple-btn shape-btn" data-shape="flat" title="Flat (W)"><svg viewBox="0 0 40 16" aria-hidden="true"><path d="M4 8 L36 8" /></svg>Flat</button>
+          <button type="button" class="simple-btn shape-btn" data-shape="anhyzer" title="Anhyzer (E)"><svg viewBox="0 0 40 16" aria-hidden="true"><path d="M4 2 Q18 4 24 10 Q28 14 36 14" /></svg>Anhyzer</button>
+        </div>
+        <p class="hint" id="shape-hint">Flat · goes where you aim</p>
+        <p class="hint" id="simple-est">Planned 210 ft</p>
+      </div>
+
+      <div id="disc-bag" class="disc-bag pro-only" role="group" aria-label="Select disc">
+        <button type="button" class="disc-btn" data-disc="putter" title="Putter (1)"><span class="disc-head"><span class="disc-dot" style="--dot:#38bdf8"></span><span class="dn">Putter</span></span><span class="df">2/3/0/1</span></button>
+        <button type="button" class="disc-btn" data-disc="approach" title="Approach (2)"><span class="disc-head"><span class="disc-dot" style="--dot:#a78bfa"></span><span class="dn">Approach</span></span><span class="df">4/3/0/3</span></button>
+        <button type="button" class="disc-btn" data-disc="midrange" title="Midrange (3)"><span class="disc-head"><span class="disc-dot" style="--dot:#34d399"></span><span class="dn">Mid</span></span><span class="df">5/4/-1/1</span></button>
+        <button type="button" class="disc-btn" data-disc="understable" title="Turnover fairway (4)"><span class="disc-head"><span class="disc-dot" style="--dot:#fb923c"></span><span class="dn">Turnover</span></span><span class="df">9/6/-3/1</span></button>
+        <button type="button" class="disc-btn active" data-disc="fairway" title="Fairway driver (5)"><span class="disc-head"><span class="disc-dot" style="--dot:#fbbf24"></span><span class="dn">Fairway</span></span><span class="df">7/5/0/2</span></button>
+        <button type="button" class="disc-btn" data-disc="driver" title="Distance driver (6)"><span class="disc-head"><span class="disc-dot" style="--dot:#f43f5e"></span><span class="dn">Driver</span></span><span class="df">12/5/-1/3</span></button>
+      </div>
+
+      <div class="shot-sliders pro-only">
+        <label class="slider-label" for="arm-angle">
+          <span>Aim</span>
+          <span id="angle-readout">0°</span>
+        </label>
+        <div class="slider-row has-zero-tick">
+          <button class="slider-step" type="button" data-slider="arm-angle" data-direction="-1" aria-label="Decrease aim">−</button>
+          <input id="arm-angle" type="range" min="-75" max="75" value="0" step="0.1" />
+          <button class="slider-step" type="button" data-slider="arm-angle" data-direction="1" aria-label="Increase aim">+</button>
+        </div>
+        <p class="hint" id="angle-hint">Straight at the basket</p>
+
+        <label class="slider-label" for="throw-loft">
+          <span>Throw angle</span>
+          <span id="loft-readout">14°</span>
+        </label>
+        <div class="slider-row">
+          <button class="slider-step" type="button" data-slider="throw-loft" data-direction="-1" aria-label="Decrease throw angle">−</button>
+          <input id="throw-loft" type="range" min="-8" max="58" value="14" step="1" />
+          <button class="slider-step" type="button" data-slider="throw-loft" data-direction="1" aria-label="Increase throw angle">+</button>
+        </div>
+        <p class="hint" id="loft-hint">Medium loft</p>
+
+        <label class="slider-label" for="disc-angle">
+          <span>Disc angle</span>
+          <span id="hyzer-readout">Flat</span>
+        </label>
+        <div class="slider-row has-zero-tick">
+          <button class="slider-step" type="button" data-slider="disc-angle" data-direction="-1" aria-label="Decrease disc angle">−</button>
+          <input id="disc-angle" type="range" min="-40" max="40" value="0" step="1" />
+          <button class="slider-step" type="button" data-slider="disc-angle" data-direction="1" aria-label="Increase disc angle">+</button>
+        </div>
+        <p class="hint" id="hyzer-hint">Flat — S-curve if you throw it hard</p>
+
+        <label class="slider-label" for="power">
+          <span>Power</span>
+          <span id="power-readout">58</span>
+        </label>
+        <div class="slider-row">
+          <button class="slider-step" type="button" data-slider="power" data-direction="-1" aria-label="Decrease power">−</button>
+          <input id="power" type="range" min="8" max="110" value="58" step="1" />
+          <button class="slider-step" type="button" data-slider="power" data-direction="1" aria-label="Increase power">+</button>
+        </div>
+        <div class="power-meta-row">
+          <p class="hint" id="power-hint">est. 210 ft</p>
+          <span id="pin-delta-readout" class="pin-delta"></span>
+        </div>
+      </div>
+
+      <div class="release-meter">
+        <div class="power-meter" id="power-meter" aria-hidden="true">
+          <div class="pm-fill" id="pm-fill"></div>
+          <div class="pm-sweet" id="pm-sweet"></div>
+        </div>
+        <span id="simple-release" class="pin-delta"></span>
+      </div>
+
+      <button id="throw-btn" type="button">Throw</button>
+      <p class="keys pro-only"><kbd>Hold Space</kbd> throw, release on the mark · <kbd>Right-drag</kbd> orbit · <kbd>Scroll</kbd> zoom · <kbd>?</kbd> all keys</p>
+      <p class="keys simple-only"><kbd>Hold Space</kbd> charge, release on the mark · <kbd>Drag</kbd> aim · <kbd>?</kbd> all keys</p>
+    </aside>
+  </div>
+
+  <div id="course-map" class="hidden">
+    <div class="map-panel paper">
+      <p class="eyebrow">Trail Map</p>
+      <h2 id="map-course-title">Pumpkin Hills · 9 holes</h2>
+      <div class="overview-frame">
+        <canvas id="overview-map" width="520" height="390"></canvas>
+      </div>
+      <div class="map-legend" aria-label="Map legend">
+        <span class="legend-item"><i class="swatch swatch-tee"></i>Tee</span>
+        <span class="legend-item"><i class="swatch swatch-pin"></i>Pin</span>
+        <span class="legend-item"><i class="swatch swatch-fairway"></i>Fairway</span>
+        <span class="legend-item"><i class="swatch swatch-water"></i>Water</span>
+        <span class="legend-item"><i class="swatch swatch-lie"></i>Your Lie</span>
+      </div>
+      <button id="close-map-btn" type="button" class="ghost-btn">Close <kbd>M</kbd></button>
+    </div>
+  </div>
+
+  <div id="help-modal" class="hidden">
+    <div class="help-panel paper">
+      <p class="eyebrow">Field Manual</p>
+      <h2>Controls &amp; Flight Guide</h2>
+      <div class="help-grid">
+        <section class="help-section">
+          <h3>Shot Controls</h3>
+          <ul class="help-list simple-only">
+            <li><span class="keys-col"><kbd>Drag</kbd><kbd>A</kbd><kbd>D</kbd></span><span>Aim left or right</span></li>
+            <li><span class="keys-col"><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd></span><span>Putter · Mid · Driver (auto-picked each shot)</span></li>
+            <li><span class="keys-col"><kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd></span><span>Hyzer · Flat · Anhyzer</span></li>
+            <li><span class="keys-col"><kbd>Hold Space</kbd></span><span>Charge the meter; release on the mark for a perfect throw</span></li>
+            <li><span class="keys-col"><kbd>Wheel</kbd></span><span>Move the mark for more or less distance</span></li>
+            <li><span class="keys-col"><kbd>Enter</kbd></span><span>Throw exactly on the mark</span></li>
+            <li><span class="keys-col"><kbd>F</kbd></span><span>Backhand / forehand</span></li>
+            <li><span class="keys-col"><kbd>Backspace</kbd></span><span>Mulligan: retry the last shot</span></li>
+            <li><span class="keys-col"><kbd>O</kbd></span><span>Settings: switch back to full sliders</span></li>
+          </ul>
+          <ul class="help-list pro-only">
+            <li><span class="keys-col"><kbd>Drag</kbd></span><span>Aim line &amp; throw loft on canvas</span></li>
+            <li><span class="keys-col"><kbd>Wheel</kbd><kbd>W</kbd><kbd>S</kbd></span><span>Adjust throw power</span></li>
+            <li><span class="keys-col"><kbd>A</kbd><kbd>D</kbd></span><span>Fine horizontal aim</span></li>
+            <li><span class="keys-col"><kbd>Q</kbd><kbd>E</kbd></span><span>Disc angle (hyzer / anhyzer)</span></li>
+            <li><span class="keys-col"><kbd>[</kbd><kbd>]</kbd></span><span>Adjust launch loft</span></li>
+            <li><span class="keys-col"><kbd>Hold Space</kbd></span><span>Charge the meter; release on the mark (set by Power) for a perfect throw</span></li>
+            <li><span class="keys-col"><kbd>Enter</kbd></span><span>Throw exactly on the mark / skip flyover</span></li>
+            <li><span class="keys-col"><kbd>1</kbd>–<kbd>6</kbd></span><span>Disc bag, putter to driver</span></li>
+            <li><span class="keys-col"><kbd>F</kbd></span><span>Backhand / forehand</span></li>
+            <li><span class="keys-col"><kbd>Backspace</kbd></span><span>Mulligan: retry the last shot</span></li>
+          </ul>
+        </section>
+        <section class="help-section">
+          <h3>Camera &amp; Panels</h3>
+          <ul class="help-list">
+            <li><span class="keys-col"><kbd>Right-drag</kbd><kbd>C</kbd></span><span>Free orbit camera</span></li>
+            <li><span class="keys-col"><kbd>Z</kbd><kbd>X</kbd><kbd>+</kbd><kbd>−</kbd></span><span>Zoom in / out</span></li>
+            <li><span class="keys-col"><kbd>V</kbd></span><span>Fit the whole flight arc</span></li>
+            <li><span class="keys-col"><kbd>R</kbd></span><span>Reset camera</span></li>
+            <li><span class="keys-col"><kbd>L</kbd><kbd>Tab</kbd></span><span>Peek at the basket</span></li>
+            <li><span class="keys-col"><kbd>G</kbd></span><span>Live scorecard</span></li>
+            <li><span class="keys-col"><kbd>M</kbd></span><span>Trail map</span></li>
+            <li><span class="keys-col"><kbd>N</kbd><kbd>O</kbd></span><span>Music · settings</span></li>
+          </ul>
+        </section>
+        <section class="help-section help-wide">
+          <h3>Reading the Flight</h3>
+          <ul class="help-notes">
+            <li><strong>Hyzer</strong>: outer edge low. Holds a reliable fade and lands under control.</li>
+            <li><strong>Flat</strong>: hard throws turn a little, then fade back in an S-curve.</li>
+            <li><strong>Anhyzer</strong>: outer edge high. Banks into a sweeping turn or flex line.</li>
+            <li><strong>Wind</strong>: headwinds add turn and lift; tailwinds calm the disc and press it down.</li>
+            <li><strong>Guide line</strong>: on Calm and Standard it includes the wind. On <em>Pro Wind</em> it shows still air, so you read the wind yourself.</li>
+            <li><strong>Hole stars</strong>: ★ hole out · ★★ par or better · ★★★ birdie or better. Practice holes count.</li>
+            <li><strong>Round stars</strong>: ★ finish a full round · ★★ par or better · ★★★ three under.</li>
+          </ul>
+        </section>
+      </div>
+      <button id="close-help-btn" type="button" class="solid-btn">Back to the course</button>
+    </div>
+  </div>
+
+  <div id="hole-card" class="hidden">
+    <div class="hole-card-inner">
+      <div class="tee-sign-num" id="card-num" aria-hidden="true">1</div>
+      <div class="tee-sign-copy">
+        <p class="eyebrow" id="card-kicker">Hole 1</p>
+        <h2 id="card-name">The Welcome</h2>
+        <p class="card-meta" id="card-meta">Par 3 · 191 ft</p>
+        <p id="card-blurb" class="card-blurb"></p>
+        <p class="card-skip-hint"><kbd>Space</kbd> or click to skip</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="title-screen">
+    <div class="title-veil" aria-hidden="true"></div>
+    <svg class="title-topo" aria-hidden="true"><use href="#topo-rings" /></svg>
+
+    <div class="title-tags">
+      <p id="player-pill" class="player-pill hidden"></p>
+    </div>
+
+    <div class="title-inner">
+      <div id="menu-main" class="menu-panel">
+        <div class="wordmark" aria-label="Disc Golf">
+          <svg class="wordmark-arc" viewBox="0 0 420 150" aria-hidden="true">
+            <path class="arc-path" d="M8 140 C 90 10, 260 -10, 380 70" />
+            <ellipse class="arc-disc" cx="388" cy="76" rx="18" ry="6" transform="rotate(28 388 76)" />
+          </svg>
+          <span class="wm-line">Disc</span>
+          <span class="wm-line wm-outline">Golf</span>
+        </div>
+
+        <nav class="trail-menu" aria-label="Main menu">
+          <button id="resume-saved-btn" type="button" class="trail-item trail-resume resume-saved-btn hidden">
+            <span class="ti-num">▶</span>
+            <span class="ti-copy"><span class="ti-label">Continue</span><span class="ti-sub" id="resume-saved-sub">Pick up your round</span></span>
+          </button>
+          <button id="start-game-btn" type="button" class="trail-item trail-primary">
+            <span class="ti-num">01</span>
+            <span class="ti-copy"><span class="ti-label">Play</span><span class="ti-sub" id="play-sub">Eight courses · 72 holes</span></span>
+          </button>
+          <button id="tutorial-btn" type="button" class="trail-item">
+            <span class="ti-num">02</span>
+            <span class="ti-copy"><span class="ti-label">Tutorial</span><span class="ti-sub" id="tutorial-sub">Learn to throw · one guided hole</span></span>
+          </button>
+          <button id="open-stats-btn" type="button" class="trail-item stats-launch-btn">
+            <span class="ti-num">03</span>
+            <span class="ti-copy"><span class="ti-label">Trophy Cabinet</span><span class="ti-sub" id="progress-sub">Records, stars &amp; career stats</span></span>
+          </button>
+          <button id="title-settings-btn" type="button" class="trail-item">
+            <span class="ti-num">04</span>
+            <span class="ti-copy"><span class="ti-label">Settings</span><span class="ti-sub">Audio, camera, graphics</span></span>
+          </button>
+          <button id="title-help-btn" type="button" class="trail-item">
+            <span class="ti-num">05</span>
+            <span class="ti-copy"><span class="ti-label">Field Manual</span><span class="ti-sub">Controls &amp; flight guide</span></span>
+          </button>
+          <button id="title-playtest-btn" type="button" class="trail-item">
+            <span class="ti-num">06</span>
+            <span class="ti-copy"><span class="ti-label">Playtest</span><span class="ti-sub">Jump to any hole · <kbd>`</kbd></span></span>
+          </button>
+        </nav>
+      </div>
+
+      <div id="menu-course" class="menu-panel hidden">
+        <div class="menu-head">
+          <button id="back-main-btn" type="button" class="back-btn">← Menu</button>
+          <p class="eyebrow">Choose a course</p>
+          <h2>Where are you throwing?</h2>
+        </div>
+        <div class="course-choices">
+          <button type="button" class="course-pick" data-course="pumpkin">
+            <span class="course-sketch" data-sketch-for="pumpkin" aria-hidden="true"></span>
+            <span class="course-biome">Subtropical Oaks</span>
+            <span class="hn">Pumpkin Hills</span>
+            <span class="hm">Florida · 9 holes · par 28</span>
+            <span class="hc-desc">Live-oak meadows, Spanish moss tunnels, and cypress swamps</span>
+            <span class="course-progress" data-progress-for="pumpkin"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="pumpkin" aria-label="Round stars"></span><span class="course-best" data-best-for="pumpkin"></span></span>
+          </button>
+          <button type="button" class="course-pick" data-course="gargoyle">
+            <span class="course-sketch" data-sketch-for="gargoyle" aria-hidden="true"></span>
+            <span class="course-biome">Volcanic Jungle</span>
+            <span class="hn">Gargoyle's Garden</span>
+            <span class="hm">Hawaiʻi · 9 holes · par 28</span>
+            <span class="hc-desc">Volcanic basalt, giant tree ferns, and rainforest gaps</span>
+            <span class="course-progress" data-progress-for="gargoyle"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="gargoyle" aria-label="Round stars"></span><span class="course-best" data-best-for="gargoyle"></span></span>
+          </button>
+          <button type="button" class="course-pick" data-course="maple">
+            <span class="course-sketch" data-sketch-for="maple" aria-hidden="true"></span>
+            <span class="course-biome">Autumn Hardwoods</span>
+            <span class="hn">Maple Hill</span>
+            <span class="hm">Leicester, MA · 9 holes · par 30</span>
+            <span class="hc-desc">Sugar maples, fieldstone walls, and Sapphire Pond</span>
+            <span class="course-progress" data-progress-for="maple"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="maple" aria-label="Round stars"></span><span class="course-best" data-best-for="maple"></span></span>
+          </button>
+          <button type="button" class="course-pick" data-course="moab">
+            <span class="course-sketch" data-sketch-for="moab" aria-hidden="true"></span>
+            <span class="course-biome">Red Rock Canyon</span>
+            <span class="hn">Base Camp Moab</span>
+            <span class="hm">Moab, Utah · 9 holes · par 29</span>
+            <span class="hc-desc">Sculpted red-rock canyons, natural arches, and desert river carries</span>
+            <span class="course-progress" data-progress-for="moab"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="moab" aria-label="Round stars"></span><span class="course-best" data-best-for="moab"></span></span>
+          </button>
+          <button type="button" class="course-pick" data-course="echo">
+            <span class="course-sketch" data-sketch-for="echo" aria-hidden="true"></span>
+            <span class="course-biome">Creek Valley</span>
+            <span class="hn">Echo Valley</span>
+            <span class="hm">Creek valley · 9 holes · par 29</span>
+            <span class="hc-desc">Hardwood valley floor, limestone bluffs, and two creek carries</span>
+            <span class="course-progress" data-progress-for="echo"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="echo" aria-label="Round stars"></span><span class="course-best" data-best-for="echo"></span></span>
+          </button>
+          <button type="button" class="course-pick" data-course="milo">
+            <span class="course-sketch" data-sketch-for="milo" aria-hidden="true"></span>
+            <span class="course-biome">Fir Meadows</span>
+            <span class="hn">Milo McIver</span>
+            <span class="hm">Estacada, Oregon · 9 holes · par 30</span>
+            <span class="hc-desc">Towering Douglas firs, huge meadows, and the river on your right</span>
+            <span class="course-progress" data-progress-for="milo"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="milo" aria-label="Round stars"></span><span class="course-best" data-best-for="milo"></span></span>
+          </button>
+          <button type="button" class="course-pick" data-course="turtle">
+            <span class="course-sketch" data-sketch-for="turtle" aria-hidden="true"></span>
+            <span class="course-biome">Cypress Bayou</span>
+            <span class="hn">Turtle Bayou</span>
+            <span class="hm">Bayou country · 9 holes · par 29</span>
+            <span class="hc-desc">Mossy cypress, black-water carries, and soft mudflats</span>
+            <span class="course-progress" data-progress-for="turtle"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="turtle" aria-label="Round stars"></span><span class="course-best" data-best-for="turtle"></span></span>
+          </button>
+          <button type="button" class="course-pick" data-course="brook">
+            <span class="course-sketch" data-sketch-for="brook" aria-hidden="true"></span>
+            <span class="course-biome">Old-Growth Redwoods</span>
+            <span class="hn">Brooktrails</span>
+            <span class="hm">Willits, California · 9 holes · par 28</span>
+            <span class="hc-desc">Tight technical lines through giant redwoods</span>
+            <span class="course-progress" data-progress-for="brook"></span>
+            <span class="course-foot"><span class="course-stars" data-stars-for="brook" aria-label="Round stars"></span><span class="course-best" data-best-for="brook"></span></span>
+          </button>
+        </div>
+      </div>
+
+      <div id="menu-holes" class="menu-panel hidden">
+        <div class="menu-head">
+          <button id="back-course-btn" type="button" class="back-btn">← Courses</button>
+          <p class="eyebrow">Tee time</p>
+          <h2 id="selected-course-name">Pumpkin Hills</h2>
+          <p class="menu-sub" id="selected-course-meta">Florida · 9 holes · par 28</p>
+          <div id="course-record" class="course-record"></div>
+        </div>
+        <div class="round-setup">
+          <div class="round-options">
+            <div class="opt-field">
+              <span class="opt-label">Light</span>
+              <div id="tod-select" class="opt-group" role="group" aria-label="Time of day">
+                <button type="button" class="opt-pill active" data-tod="day">Day</button>
+                <button type="button" class="opt-pill" data-tod="sunset">Sunset</button>
+                <button type="button" class="opt-pill" data-tod="glow">Glow</button>
+              </div>
+            </div>
+            <div class="opt-field">
+              <span class="opt-label">Wind</span>
+              <div id="wind-select" class="opt-group" role="group" aria-label="Wind difficulty">
+                <button type="button" class="opt-pill" data-wind="calm">Calm</button>
+                <button type="button" class="opt-pill active" data-wind="standard">Standard</button>
+                <button type="button" class="opt-pill" data-wind="pro">Pro Wind</button>
+              </div>
+            </div>
+          </div>
+          <button id="play-full-btn" type="button" class="solid-btn">Play full round →</button>
+        </div>
+        <p class="menu-label">Or practice a single hole</p>
+        <div id="hole-list" class="hole-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="scorecard" class="hidden">
+    <div class="card-panel paper">
+      <div class="card-top">
+        <div>
+          <p class="eyebrow">Round complete</p>
+          <h2 id="score-course-name">Disc Golf</h2>
+        </div>
+        <div class="card-result">
+          <p class="final" id="final-line">Even par</p>
+          <div id="score-stars" class="score-stars"></div>
+        </div>
+      </div>
+      <p id="score-star-hint" class="score-star-hint"></p>
+      <div id="score-stats" class="score-stats">
+        <span id="stat-birdies"></span>
+        <span id="stat-pars"></span>
+        <span id="stat-best"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Hole</th>
+              <th>Par</th>
+              <th>Score</th>
+              <th>+/−</th>
+              <th>Stars</th>
+            </tr>
+          </thead>
+          <tbody id="score-body"></tbody>
+          <tfoot>
+            <tr>
+              <th>Total</th>
+              <th id="par-total">30</th>
+              <th id="stroke-total">30</th>
+              <th id="rel-total">E</th>
+              <th id="star-total">0★</th>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+      <p class="score-key" aria-hidden="true">
+        <span><i class="mk mk-eagle"></i>Eagle</span><span><i class="mk mk-birdie"></i>Birdie</span><span><i class="mk mk-bogey"></i>Bogey</span><span><i class="mk mk-over"></i>Double+</span>
+      </p>
+      <div class="score-actions">
+        <button id="resume-round-btn" type="button" class="solid-btn hidden">Resume round</button>
+        <button id="next-course-btn" type="button" class="solid-btn">Next course →</button>
+        <button id="replay-btn" type="button" class="alt-btn">Play again</button>
+        <button id="score-menu-btn" type="button" class="ghost-btn">Menu</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="stats-modal" class="hidden">
+    <div class="stats-panel paper">
+      <div class="stats-header">
+        <div>
+          <p class="eyebrow">Trophy Cabinet</p>
+          <h2>Career Stats</h2>
+        </div>
+        <span id="stats-total-stars" class="stats-stars-total">0 / 12 ★</span>
+      </div>
+      <div id="stats-completion" class="completion"></div>
+      <div class="stats-grid">
+        <div class="stat-card"><span class="kicker">Rounds</span><strong id="st-rounds">0</strong></div>
+        <div class="stat-card"><span class="kicker">Aces</span><strong id="st-aces">0</strong></div>
+        <div class="stat-card"><span class="kicker">Eagles</span><strong id="st-eagles">0</strong></div>
+        <div class="stat-card"><span class="kicker">Birdies</span><strong id="st-birdies">0</strong></div>
+        <div class="stat-card"><span class="kicker">Best Drive</span><strong id="st-drive">—</strong></div>
+        <div class="stat-card"><span class="kicker">Best Throw-In</span><strong id="st-throwin">—</strong></div>
+      </div>
+      <p class="menu-label stats-label">Course records · tap a course for every hole</p>
+      <div id="stats-course-list" class="stats-course-list"></div>
+      <button id="close-stats-btn" type="button" class="solid-btn">Close</button>
+    </div>
+  </div>
+
+  <div id="settings-modal" class="hidden">
+    <div class="settings-panel paper">
+      <p class="eyebrow">Preferences</p>
+      <h2>Settings &amp; Audio</h2>
+      <div class="settings-rows">
+        <div class="setting-row">
+          <label class="slider-label" for="opt-music-vol">
+            <span>Music Volume</span>
+            <span id="opt-music-vol-val">75%</span>
+          </label>
+          <input id="opt-music-vol" type="range" min="0" max="100" value="75" step="5" />
+        </div>
+        <div class="setting-row">
+          <label class="slider-label" for="opt-sfx-vol">
+            <span>SFX &amp; Ambience</span>
+            <span id="opt-sfx-vol-val">80%</span>
+          </label>
+          <input id="opt-sfx-vol" type="range" min="0" max="100" value="80" step="5" />
+        </div>
+        <div class="setting-row">
+          <label class="slider-label" for="opt-cam-sens">
+            <span>Camera Drag Speed</span>
+            <span id="opt-cam-sens-val">100%</span>
+          </label>
+          <input id="opt-cam-sens" type="range" min="50" max="150" value="100" step="10" />
+        </div>
+        <div class="setting-row setting-quality-row">
+          <span class="kicker">Throw Controls</span>
+          <div id="opt-controls" class="opt-group" role="group" aria-label="Throw controls">
+            <button type="button" class="opt-pill" data-controls="simple">Simple</button>
+            <button type="button" class="opt-pill active" data-controls="pro">Full sliders</button>
+          </div>
+        </div>
+        <div class="setting-row setting-quality-row">
+          <span class="kicker">Graphics Quality</span>
+          <div id="opt-quality" class="opt-group" role="group" aria-label="Graphics quality">
+            <button type="button" class="opt-pill active" data-quality="high">High</button>
+            <button type="button" class="opt-pill" data-quality="performance">Performance</button>
+          </div>
+        </div>
+      </div>
+      <button id="close-settings-btn" type="button" class="solid-btn">Done</button>
+    </div>
+  </div>
+
+  <aside id="coach" class="coach hidden" aria-live="polite" aria-label="Tutorial">
+    <div class="coach-top">
+      <span class="coach-kicker">Tutorial</span>
+      <span class="coach-steps" id="coach-steps" aria-hidden="true"></span>
+      <button id="coach-quit" type="button" class="coach-quit" title="Leave the tutorial">Quit</button>
+    </div>
+    <h3 class="coach-title" id="coach-title"></h3>
+    <p class="coach-body" id="coach-body"></p>
+    <p class="coach-keys" id="coach-keys"></p>
+    <div class="coach-actions" id="coach-actions"></div>
+  </aside>
+
+  <div id="playtest-panel" class="playtest hidden" role="dialog" aria-label="Playtest tools">
+    <div class="pt-head">
+      <span class="pt-title">Playtest</span>
+      <span class="pt-note">Scores aren't saved · <kbd>`</kbd> toggles</span>
+      <button id="pt-close" type="button" class="pt-x" aria-label="Close playtest tools">×</button>
+    </div>
+    <div class="pt-row">
+      <select id="pt-course" aria-label="Course"></select>
+      <select id="pt-hole" aria-label="Hole"></select>
+      <button id="pt-go" type="button" class="pt-btn pt-primary">Play hole</button>
+    </div>
+    <div class="pt-row">
+      <button id="pt-prev" type="button" class="pt-btn" title="Previous hole ([ with Shift)">◀ Hole</button>
+      <button id="pt-next" type="button" class="pt-btn" title="Next hole">Hole ▶</button>
+      <button id="pt-restart" type="button" class="pt-btn" title="Restart this hole from the tee">Restart</button>
+      <button id="pt-putt" type="button" class="pt-btn" title="Move to 8 m from the basket">Putt test</button>
+    </div>
+    <div class="pt-row">
+      <label class="pt-check"><input id="pt-skip" type="checkbox" /> Skip flyovers</label>
+      <span class="pt-winds" role="group" aria-label="Wind">Wind
+        <button type="button" class="pt-btn" data-ptwind="calm">Calm</button>
+        <button type="button" class="pt-btn" data-ptwind="standard">Std</button>
+        <button type="button" class="pt-btn" data-ptwind="pro">Pro</button>
+      </span>
+    </div>
+  </div>
+
+  <div id="webgl-banner" class="webgl-banner hidden" role="alert">Graphics context paused. Restoring the view…</div>
+
+  <script type="module" src="./src/game.js?v=20261214-perf"></script>
+</body>
+</html>
