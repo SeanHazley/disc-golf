@@ -1404,8 +1404,33 @@ ghostLine.frustumCulled = false;
 ghostLine.visible = false;
 scene.add(ghostLine);
 
+// The ghost arc shows the last throw's path after a mulligan, as a reference
+// for the retry. Left up for good it read as stray floating lines (its steep
+// climb and drop are all you see from many angles), so it holds briefly, then
+// fades, and goes as soon as the player changes the shot.
+const GHOST_OPACITY = 0.48;
+const GHOST_HOLD = 5;
+const GHOST_FADE = 1.5;
+const ghostFade = { t: 0, key: '' };
+
 function hideGhostArc() {
   ghostLine.visible = false;
+  ghostFade.key = '';
+}
+
+function updateGhostArc(dt) {
+  if (!ghostLine.visible) return;
+  // Changing aim, power, angle or disc makes the old path irrelevant.
+  if (ghostFade.key && previewInputsKey() !== ghostFade.key && ghostFade.t < GHOST_HOLD) {
+    ghostFade.t = GHOST_HOLD;
+  }
+  ghostFade.t += dt;
+  const fade = (ghostFade.t - GHOST_HOLD) / GHOST_FADE;
+  if (fade >= 1) {
+    hideGhostArc();
+    return;
+  }
+  ghostMat.opacity = GHOST_OPACITY * (fade > 0 ? 1 - fade : 1);
 }
 
 function showGhostArc() {
@@ -1418,6 +1443,9 @@ function showGhostArc() {
   ghostGeo.setDrawRange(0, lastThrowCount);
   ghostGeo.computeBoundingSphere();
   ghostLine.computeLineDistances();
+  ghostMat.opacity = GHOST_OPACITY;
+  ghostFade.t = 0;
+  ghostFade.key = previewInputsKey();
   ghostLine.visible = true;
 }
 
@@ -5091,7 +5119,7 @@ function mulliganShot() {
   updateHud();
   shadowNeedsUpdate = true;
   showGhostArc();
-  showToast('MULLIGAN', 'good', 700);
+  showToast('MULLIGAN', 'good', 1600, 'Dashed line: your last throw');
 }
 
 const music = createMusicEngine();
@@ -6622,6 +6650,7 @@ function frame(now) {
     }
   }
   handleHeldKeys(dt);
+  updateGhostArc(dt);
   if (state.tutorial) tutorialTick(now);
 
   tickPoseLive(dt);
