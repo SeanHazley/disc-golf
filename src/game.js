@@ -5547,18 +5547,6 @@ if (menuCourseContainer) {
     renderHoleMenu();
     showMenu('holes');
   });
-  const onCourseHover = (e) => {
-    if (state.mode !== 'title' || state.menuPanel !== 'course') return;
-    const button = e.target.closest('.course-pick[data-course]');
-    if (!button) return;
-    const cid = button.dataset.course;
-    if (cid && COURSES[cid] && cid !== state.courseId) {
-      state.courseId = cid;
-      syncMenuPreview();
-    }
-  };
-  menuCourseContainer.addEventListener('mouseover', onCourseHover);
-  menuCourseContainer.addEventListener('focusin', onCourseHover);
 }
 
 document.getElementById('start-game-btn')?.addEventListener('click', () => {
