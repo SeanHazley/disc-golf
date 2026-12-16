@@ -4908,10 +4908,95 @@ function cancelLanding() {
   landing.active = false;
 }
 
+// --- Stepping out from under trees ---------------------------------------------
+// A disc can come to rest under a tree whose branches reach the ground (the
+// spruces especially). The player would then stand inside the foliage and the
+// camera behind them would show nothing but needles. Instead the player takes
+// their stance at the nearest clear spot: in front or to the side, never back.
+function isTreeCollider(c) {
+  return c.canopyR > 0 && c.h >= 2.4 && c.canopyR > c.r * 1.5;
+}
+
+function spotInsideTree(x, z) {
+  const test = (c) => {
+    const dx = x - c.x;
+    const dz = z - c.z;
+    const d2 = dx * dx + dz * dz;
+    const trunk = c.r + 0.5;
+    if (d2 < trunk * trunk) return true;
+    if (!isTreeCollider(c)) return false;
+    // lowR is the drawn foliage spread at head height (measured in world.js);
+    // older colliders without it fall back to the flight canopy radius.
+    const cr = (c.lowR != null ? c.lowR : c.canopyR * 1.15) + 0.4;
+    return d2 < cr * cr;
+  };
+  if (world.queryColliders) {
+    let hit = false;
+    world.queryColliders(x, z, 6, (c) => {
+      if (test(c)) {
+        hit = true;
+        return true;
+      }
+      return false;
+    });
+    return hit;
+  }
+  return world.colliders.some(test);
+}
+
+// The stance and the follow camera (3.6 m back, 1.35 m to the side, facing the
+// basket) both need open air.
+function stanceViewBlocked(x, z) {
+  const h = currentHole();
+  const yaw = Math.atan2(h.basket[0] - x, h.basket[2] - z);
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
+  for (const back of [0, 1.8, 3.6]) {
+    const side = (back / 3.6) * 1.35;
+    if (spotInsideTree(x - sin * back + cos * side, z - cos * back - sin * side)) return true;
+  }
+  return false;
+}
+
+function clearStance(lie) {
+  if (!stanceViewBlocked(lie.x, lie.z)) return null;
+  const h = currentHole();
+  const toB = new THREE.Vector2(h.basket[0] - lie.x, h.basket[2] - lie.z);
+  const distB = toB.length();
+  toB.normalize();
+  const ANGLES = 24;
+  for (let r = 0.75; r <= 12; r += 0.75) {
+    let best = null;
+    let bestDot = -Infinity;
+    for (let i = 0; i < ANGLES; i++) {
+      const a = (i / ANGLES) * Math.PI * 2;
+      const ux = Math.cos(a);
+      const uz = Math.sin(a);
+      const dot = ux * toB.x + uz * toB.y;
+      if (dot < -0.35) continue;
+      if (r >= distB - 1) continue;
+      const x = lie.x + ux * r;
+      const z = lie.z + uz * r;
+      if (!isSafeLie(x, z) || stanceViewBlocked(x, z)) continue;
+      if (dot > bestDot) {
+        bestDot = dot;
+        best = new THREE.Vector3(x, 0, z);
+      }
+    }
+    if (best) return best;
+  }
+  return null;
+}
+
 function finishSettle() {
   landing.active = false;
   showTelemetry(false);
   hideGhostArc();
+  const stance = clearStance(throwState.lie);
+  if (stance) {
+    throwState.lie.copy(stance);
+    showToast('UNDER A TREE', 'subtle', 1300, 'Stepped out to take your stance');
+  }
   applyShotDefaults(
     Math.hypot(
       currentHole().basket[0] - throwState.lie.x,
@@ -7384,3 +7469,4 @@ platform.syncFromCloud(() => {
   if (qp.has('playtest')) openPlaytest();
 }
 requestAnimationFrame(frame);
+

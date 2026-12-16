@@ -6426,6 +6426,61 @@ export function createWorld(scene) {
     freezeStatic(group);
   }
 
+  // Record how far each tree's foliage spreads at camera height (lowR). The
+  // collider's canopyR is tuned for clipping discs in flight and is far
+  // narrower than a spruce's bottom branches, which is what matters when the
+  // game decides whether the player and camera would be standing inside one.
+  // Measured here, while every tree is still its own object (before batching).
+  {
+    const byPos = new Map();
+    const key = (x, z) => `${Math.round(x * 100)},${Math.round(z * 100)}`;
+    for (const c of colliders) {
+      if (c.canopyR > 0 && c.h >= 2.4) byPos.set(key(c.x, c.z), c);
+    }
+    const box = new THREE.Box3();
+    const _lowScale = new THREE.Vector3();
+    const _lowV = new THREE.Vector3();
+    // Just above the follow camera's height (about 1.6 m).
+    const LOW_EYE_Y = 1.9;
+    for (const cid of Object.keys(courseGroups)) {
+      const group = courseGroups[cid];
+      group.updateMatrixWorld(true);
+      for (const obj of group.children) {
+        const c = byPos.get(key(obj.position.x, obj.position.z));
+        if (!c) continue;
+        let lowR = 0;
+        obj.traverse((m) => {
+          if (!m.isMesh || !m.geometry) return;
+          if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+          box.copy(m.geometry.boundingBox).applyMatrix4(m.matrixWorld);
+          // Foliage that stays above camera height frames the view rather
+          // than filling it.
+          if (box.min.y > LOW_EYE_Y) return;
+          // Thin limbs and hanging strands start low at the trunk and reach
+          // far out, and flat ground decals spread wide; none of them blocks
+          // the view, so only bulky foliage and the trunk count.
+          if (box.max.y - box.min.y < 0.15) return;
+          m.getWorldScale(_lowScale);
+          const gb = m.geometry.boundingBox;
+          const thick = Math.min((gb.max.x - gb.min.x) * Math.abs(_lowScale.x), (gb.max.z - gb.min.z) * Math.abs(_lowScale.z));
+          const reach = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+          if (thick < 0.45 && reach > 1.2) return;
+          // Use the real vertices below camera height: bounding boxes of the
+          // rotated, squashed foliage blobs hang far lower and wider than the
+          // blobs themselves.
+          const pos = m.geometry.attributes.position;
+          for (let i = 0; i < pos.count; i++) {
+            _lowV.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+            if (_lowV.y > LOW_EYE_Y) continue;
+            const r = Math.hypot(_lowV.x - c.x, _lowV.z - c.z);
+            if (r > lowR) lowR = r;
+          }
+        });
+        c.lowR = lowR;
+      }
+    }
+  }
+
   for (const cid of MAIN_COURSE_IDS) {
     batchStaticCourseGroup(courseGroups[cid]);
   }
