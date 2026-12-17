@@ -195,6 +195,7 @@ const throwState = {
   vel: new THREE.Vector3(),
   pos: new THREE.Vector3(),
   stepPrev: new THREE.Vector3(),
+  launchOrigin: new THREE.Vector3(),
   flightAcc: 0,
   launchPos: new THREE.Vector3(),
   peakY: 0,
@@ -1557,19 +1558,35 @@ function shotType(dist) {
 }
 
 let landMarkInWater = false;
-// The guide line stops where the disc would first meet a tree: what happens
-// after a trunk or canopy hit is partly chance, so drawing the flight sailing
-// on through the branches promised a landing the throw could not deliver.
+// The guide flies through tree contacts exactly as the throw will (tree
+// bounces are deterministic), and an amber landing marker flags a line that
+// only gets there by way of a tree.
 let landMarkTreeStop = false;
 
-function guideTreeContact(p, origin) {
-  if (isInWater(p.x, p.z)) return false;
-  if (treeHit(p)) return true;
-  // Standing under a wide canopy grazes it at release; that only brushes the
-  // disc, so don't end the guide at the player's feet for it.
-  const dx = p.x - origin.x;
-  const dz = p.z - origin.z;
-  return dx * dx + dz * dz > 4 && Boolean(canopyGraze(p));
+// Where the live flight ends early (splash, path landing, out of bounds),
+// so the guide ends in the same place. Mirrors the checks in the flight loop.
+function guideFlightEnds(p) {
+  if (!inPark(p.x, p.z)) return true;
+  if (isInWater(p.x, p.z)) return p.y < 0.25;
+  if (p.y < 0.2 && isOnPavement(p.x, p.z)) {
+    const dx = p.x - throwState.lie.x;
+    const dz = p.z - throwState.lie.z;
+    return dx * dx + dz * dz > 100;
+  }
+  return false;
+}
+
+// Missing the mandatory side of a mando ends the throw, as in the flight loop.
+function guideMandoMiss(prevZ, p) {
+  const m = currentHole().mando;
+  return Boolean(m) && prevZ < m[2] && p.z >= m[2] && p.x > m[0];
+}
+
+function guideTreeContact(f) {
+  // Same gate as the live flight: no tree checks over water or low on a path.
+  if (isInWater(f.pos.x, f.pos.z)) return false;
+  if (f.pos.y < 0.2 && isOnPavement(f.pos.x, f.pos.z)) return false;
+  return Boolean(treeInteraction(f));
 }
 
 function syncLandMarkColor() {
@@ -1767,6 +1784,14 @@ function makeFlight(origin) {
   });
   f.pos = new THREE.Vector3(f.pos.x, f.pos.y, f.pos.z);
   f.vel = new THREE.Vector3(f.vel.x, f.vel.y, f.vel.z);
+  let seed = 0x811c9dc5;
+  for (const n of [throwState.power, throwState.angle * 10, throwState.loft, throwState.hyzer, origin.x * 100, origin.z * 100]) {
+    seed = Math.imul(seed ^ (Math.round(n) | 0), 0x01000193) >>> 0;
+  }
+  f.seed = seed;
+  f.treeContacts = 0;
+  f.lastGraze = null;
+  f.basketLatch = false;
   f.lastFwd = new THREE.Vector3(f.lastFwd.x, f.lastFwd.y, f.lastFwd.z);
   return f;
 }
@@ -2087,7 +2112,61 @@ function poseHeldDisc() {
   disc.position.copy(GRIP.rim).sub(gripOffset);
 }
 
-let lastGrazeTree = null;
+// What a tree does to a disc, shared by the live flight and the aim guide.
+// The "random" kicks are drawn from a hash of the throw and the tree rather
+// than Math.random(), so the guide can show exactly where a ricochet goes.
+function treeKick(f, c, salt) {
+  let h = (f.seed ^ Math.imul(Math.round(c.x * 100), 0x27d4eb2d) ^ Math.imul(Math.round(c.z * 100), 0x165667b1) ^ Math.imul((f.treeContacts | 0) + salt, 0x9e3779b1)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x85ebca6b) >>> 0;
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35) >>> 0;
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296; // [0, 1)
+}
+
+function treeInteraction(f) {
+  const p = f.pos;
+  const v = f.vel;
+  const tree = treeHit(p);
+  if (tree) {
+    const dx = p.x - tree.x;
+    const dz = p.z - tree.z;
+    const lenN = Math.hypot(dx, dz) || 1;
+    const nx = dx / lenN;
+    const nz = dz / lenN;
+    p.x = tree.x + nx * (tree.r + 0.14);
+    p.z = tree.z + nz * (tree.r + 0.14);
+    // 2D elastic collision with the cylindrical trunk.
+    const vDotN = v.x * nx + v.z * nz;
+    if (vDotN < 0) {
+      const restitution = 0.36;
+      v.x -= (1 + restitution) * vDotN * nx;
+      v.z -= (1 + restitution) * vDotN * nz;
+      // Tangential bark friction
+      v.x *= 0.68;
+      v.z *= 0.68;
+    }
+    v.y = Math.max(-1.8, v.y * 0.32 + 0.25);
+    // Bark impact bleeds spin and tilts the disc
+    f.hyzer = THREE.MathUtils.clamp(f.hyzer + (treeKick(f, tree, 1) - 0.5) * 0.8, -1.3, 1.3);
+    f.spin = Math.max(0.2, f.spin * 0.38);
+    f.treeContacts = (f.treeContacts | 0) + 1;
+    return { kind: 'trunk', nx, nz };
+  }
+  const canopy = canopyGraze(p);
+  if (canopy && canopy !== f.lastGraze) {
+    f.lastGraze = canopy;
+    v.x *= 0.78;
+    v.y *= 0.78;
+    v.z *= 0.78;
+    v.x += (treeKick(f, canopy, 2) - 0.5) * 1.2;
+    v.z += (treeKick(f, canopy, 3) - 0.5) * 1.2;
+    v.y -= 0.5; // Foliage drag pulls disc downward
+    f.hyzer = THREE.MathUtils.clamp(f.hyzer + (treeKick(f, canopy, 4) - 0.5) * 0.45, -1.3, 1.3);
+    f.spin = Math.max(0.2, f.spin * 0.72);
+    f.treeContacts = (f.treeContacts | 0) + 1;
+    return { kind: 'canopy' };
+  }
+  return null;
+}
 function treeHit(p) {
   let hit = null;
   const px = p.x;
@@ -2998,11 +3077,15 @@ function simulateCarry() {
   const h = currentHole();
   const steps = Math.ceil(MAX_FLIGHT_SECONDS / FLIGHT_DT);
   for (let i = 0; i < steps; i++) {
+    const prevZ = f.pos.z;
     const s = stepThrow(f, FLIGHT_DT, wind);
+    if (guideMandoMiss(prevZ, f.pos)) break;
     const contact = basketContact(f, f.pos, Math.hypot(f.vel.x, f.vel.y, f.vel.z));
     if (contact === 'in') return Math.hypot(h.basket[0] - thrower.position.x, h.basket[2] - thrower.position.z);
     if (contact) basketBounce(f.vel, contact);
-    if (s === 'stop' || guideTreeContact(f.pos, _carryOrigin)) break;
+    if (guideFlightEnds(f.pos)) break;
+    guideTreeContact(f);
+    if (s === 'stop') break;
   }
   return Math.hypot(f.pos.x - thrower.position.x, f.pos.z - thrower.position.z);
 }
@@ -3059,7 +3142,12 @@ function updatePreview() {
     let s = 'fly';
     let bHit = null;
     for (let k = 0; k < PREVIEW_SUBSTEPS; k++) {
+      const prevZ = f.pos.z;
       s = stepThrow(f, FLIGHT_DT, wind);
+      if (guideMandoMiss(prevZ, f.pos)) {
+        s = 'stop';
+        break;
+      }
       const stepSpeed = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
       const contact = basketContact(f, f.pos, stepSpeed);
       if (contact === 'in') {
@@ -3070,10 +3158,11 @@ function updatePreview() {
         bHit = contact;
         basketBounce(f.vel, contact);
       }
-      if (guideTreeContact(f.pos, _previewOrigin)) {
-        treeStop = true;
+      if (guideFlightEnds(f.pos)) {
+        s = 'stop';
         break;
       }
+      if (guideTreeContact(f)) treeStop = true;
       if (s === 'stop') break;
     }
     if (bHit === 'in') {
@@ -3094,7 +3183,7 @@ function updatePreview() {
     previewPts[i * 3 + 2] = f.pos.z;
     count = i + 1;
     _previewLast.copy(f.pos);
-    if (s === 'stop' || treeStop) break;
+    if (s === 'stop') break;
   }
   previewCount = count;
   landMarkTreeStop = treeStop;
@@ -4961,6 +5050,12 @@ function beginThrow() {
     lastThrowCount = previewCount;
   }
   hideGhostArc();
+  // Launch from the exact point the guide flew from, so the throw is the
+  // guide's flight rather than one started a few millimetres away (the guide
+  // only re-simulates when the thrower moves a couple of centimetres).
+  updatePreview();
+  if (previewKey) throwState.launchOrigin.copy(_previewOrigin);
+  else predictedReleaseOrigin(throwState.launchOrigin);
   throwState.savedLie.copy(throwState.lie);
   throwState.savedStrokes = state.strokes;
   state.strokes += 1;
@@ -4978,11 +5073,12 @@ function beginThrow() {
 
 function launchNow() {
   throwState.flying = true;
-  lastGrazeTree = null;
   resetTrail();
   releaseDiscToWorld();
+  if (Number.isFinite(throwState.launchOrigin.x) && throwState.launchOrigin.y >= 0.4) {
+    disc.position.copy(throwState.launchOrigin);
+  }
   const f = makeFlight(disc.position);
-  f.basketLatch = false;
   throwState.flight = f;
   throwState.flightAcc = 0;
   throwState.stepPrev.copy(f.pos);
@@ -6877,49 +6973,16 @@ function frame(now) {
         settleLie('ob');
         settled = true;
       } else {
-        const tree = treeHit(throwState.pos);
-        if (tree) {
-          const dx = px - tree.x;
-          const dz = pz - tree.z;
-          const lenN = Math.hypot(dx, dz) || 1;
-          const nx = dx / lenN;
-          const nz = dz / lenN;
-          throwState.pos.x = tree.x + nx * (tree.r + 0.14);
-          throwState.pos.z = tree.z + nz * (tree.r + 0.14);
-          disc.position.copy(throwState.pos);
-
-          // 2D elastic vector collision with cylindrical trunk normal
-          const vDotN = throwState.vel.x * nx + throwState.vel.z * nz;
-          if (vDotN < 0) {
-            const restitution = 0.36;
-            // Reflected normal impulse
-            throwState.vel.x -= (1 + restitution) * vDotN * nx;
-            throwState.vel.z -= (1 + restitution) * vDotN * nz;
-            // Tangential bark friction
-            throwState.vel.x *= 0.68;
-            throwState.vel.z *= 0.68;
-          }
-          throwState.vel.y = Math.max(-1.8, throwState.vel.y * 0.32 + 0.25);
-          // Bark impact bleeds spin and tilts the disc
-          f.hyzer = THREE.MathUtils.clamp(f.hyzer + (Math.random() - 0.5) * 0.8, -1.3, 1.3);
-          f.spin = Math.max(0.2, f.spin * 0.38);
-
-          f.vel.copy(throwState.vel);
-          f.pos.copy(throwState.pos);
-          playThud(throwState.pos);
-          shakeAmt = Math.max(shakeAmt, 0.14);
-          particleFX.barkBurst(throwState.pos, { x: nx, z: nz }, 9);
-        } else {
-          const canopy = canopyGraze(throwState.pos);
-          if (canopy && canopy !== lastGrazeTree) {
-            lastGrazeTree = canopy;
-            throwState.vel.multiplyScalar(0.78);
-            throwState.vel.x += (Math.random() - 0.5) * 1.2;
-            throwState.vel.z += (Math.random() - 0.5) * 1.2;
-            throwState.vel.y -= 0.5; // Foliage drag pulls disc downward
-            f.hyzer = THREE.MathUtils.clamp(f.hyzer + (Math.random() - 0.5) * 0.45, -1.3, 1.3);
-            f.spin = Math.max(0.2, f.spin * 0.72);
-            f.vel.copy(throwState.vel);
+        const tc = treeInteraction(f);
+        if (tc) {
+          throwState.pos.copy(f.pos);
+          throwState.vel.copy(f.vel);
+          disc.position.copy(f.pos);
+          if (tc.kind === 'trunk') {
+            playThud(throwState.pos);
+            shakeAmt = Math.max(shakeAmt, 0.14);
+            particleFX.barkBurst(throwState.pos, { x: tc.nx, z: tc.nz }, 9);
+          } else {
             playRustle();
             particleFX.leafFlutter(throwState.pos, 7);
             showToast('LEAF GRAZE', 'bad', 700);
