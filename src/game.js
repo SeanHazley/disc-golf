@@ -194,6 +194,8 @@ const throwState = {
   releaseT: 0,
   vel: new THREE.Vector3(),
   pos: new THREE.Vector3(),
+  stepPrev: new THREE.Vector3(),
+  flightAcc: 0,
   launchPos: new THREE.Vector3(),
   peakY: 0,
   flightDist: 0,
@@ -1369,7 +1371,8 @@ const previewShader = new THREE.ShaderMaterial({
   blending: THREE.NormalBlending,
 });
 
-const PREVIEW_DT = 1 / 26;
+const PREVIEW_SUBSTEPS = 5; // fixed 1/120 s flight steps per drawn segment
+const PREVIEW_DT = PREVIEW_SUBSTEPS * FLIGHT_MOD.MAX_SUBSTEP;
 const PREVIEW_STEPS = Math.ceil(MAX_FLIGHT_SECONDS / PREVIEW_DT) + 2;
 const previewGeo = new THREE.BufferGeometry();
 const previewPts = new Float32Array(PREVIEW_STEPS * 3);
@@ -1554,8 +1557,27 @@ function shotType(dist) {
 }
 
 let landMarkInWater = false;
+// The guide line stops where the disc would first meet a tree: what happens
+// after a trunk or canopy hit is partly chance, so drawing the flight sailing
+// on through the branches promised a landing the throw could not deliver.
+let landMarkTreeStop = false;
+
+function guideTreeContact(p, origin) {
+  if (isInWater(p.x, p.z)) return false;
+  if (treeHit(p)) return true;
+  // Standing under a wide canopy grazes it at release; that only brushes the
+  // disc, so don't end the guide at the player's feet for it.
+  const dx = p.x - origin.x;
+  const dz = p.z - origin.z;
+  return dx * dx + dz * dz > 4 && Boolean(canopyGraze(p));
+}
+
 function syncLandMarkColor() {
-  if (landMarkInWater) {
+  if (landMarkTreeStop && !landMarkInWater) {
+    landCore.material.color.setHex(0xf59e0b);
+    landRing.material.color.setHex(0xffd27a);
+    landPulse.material.color.setHex(0xf59e0b);
+  } else if (landMarkInWater) {
     landCore.material.color.setHex(0xe5383b);
     landRing.material.color.setHex(0xff6b6b);
     landPulse.material.color.setHex(0xe5383b);
@@ -1963,7 +1985,46 @@ function guideWind() {
 
 const _localWind = { x: 0, y: 0, z: 0 };
 
-function stepThrow(f, dt, wind = state.wind) {
+// One fixed physics step for every flight: the live throw, the aim preview
+// and the carry estimate all advance in exactly these increments, so the guide
+// line is the same computation as the throw rather than an approximation of it
+// (variable frame-sized steps used to land up to ~0.35 m away from it).
+const FLIGHT_DT = FLIGHT_MOD.MAX_SUBSTEP;
+
+// What the basket does to a disc that touches it without being caught.
+// Shared by the live flight and the preview so the guide shows the bounce.
+function basketBounce(vel, kind) {
+  if (kind === 'chain_out') {
+    vel.x *= -0.25;
+    vel.z *= -0.25;
+    vel.y *= 0.22;
+  } else if (kind === 'band') {
+    vel.x *= -0.35;
+    vel.z *= -0.35;
+    vel.y = -1.2;
+  } else if (kind === 'cage') {
+    vel.x *= -0.3;
+    vel.z *= -0.3;
+    vel.y = 0.85;
+  }
+}
+
+// Basket contact for one step. A disc bounced off the band, rim or chains is
+// still inside that zone on the next few steps; it must not bounce again (and
+// flip straight back) until it has left the basket.
+function basketContact(f, pos, speed) {
+  const kind = checkBasketInteraction(pos, speed);
+  if (kind === 'in') return 'in';
+  if (!kind) {
+    f.basketLatch = false;
+    return null;
+  }
+  if (f.basketLatch) return null;
+  f.basketLatch = true;
+  return kind;
+}
+
+function stepThrow(f, dt = FLIGHT_DT, wind = state.wind) {
   // Ground friction is only read near or on the ground (skip terrain lookup while airborne)
   if (f.rolling || f.pos.y < 0.28) {
     const surf = getSurfaceType(f.pos.x, f.pos.z, currentHole());
@@ -2923,13 +2984,25 @@ function estimateCarry() {
   return carryCache;
 }
 
+const _carryOrigin = new THREE.Vector3();
+
 function simulateCarry() {
-  const origin = thrower.position.clone();
-  origin.y = 1.15;
-  const f = makeFlight(origin);
-  const steps = Math.ceil(MAX_FLIGHT_SECONDS * 30);
+  // Same release point, fixed steps and basket handling as the guide line,
+  // so the distance readout always matches where the line ends.
+  predictedReleaseOrigin(_carryOrigin);
+  if (!Number.isFinite(_carryOrigin.x) || _carryOrigin.y < 0.4) {
+    _carryOrigin.set(thrower.position.x, 1.2, thrower.position.z);
+  }
+  const f = makeFlight(_carryOrigin);
+  const wind = guideWind();
+  const h = currentHole();
+  const steps = Math.ceil(MAX_FLIGHT_SECONDS / FLIGHT_DT);
   for (let i = 0; i < steps; i++) {
-    if (stepThrow(f, 1 / 30, guideWind()) === 'stop') break;
+    const s = stepThrow(f, FLIGHT_DT, wind);
+    const contact = basketContact(f, f.pos, Math.hypot(f.vel.x, f.vel.y, f.vel.z));
+    if (contact === 'in') return Math.hypot(h.basket[0] - thrower.position.x, h.basket[2] - thrower.position.z);
+    if (contact) basketBounce(f.vel, contact);
+    if (s === 'stop' || guideTreeContact(f.pos, _carryOrigin)) break;
   }
   return Math.hypot(f.pos.x - thrower.position.x, f.pos.z - thrower.position.z);
 }
@@ -2975,13 +3048,34 @@ function updatePreview() {
   let count = 1;
   _previewLast.copy(_previewOrigin);
   let previewBasketHit = null;
+  let treeStop = false;
   const h = currentHole();
   const wind = guideWind();
   const stillAir = wind === STILL_AIR && Math.hypot(state.wind.x, state.wind.z) > 0.2;
   for (let i = 1; i < PREVIEW_STEPS; i++) {
-    const s = stepThrow(f, PREVIEW_DT, wind);
-    const stepSpeed = f.airspeed || Math.hypot(f.vel.x, f.vel.y, f.vel.z);
-    const bHit = checkBasketInteraction(f.pos, stepSpeed);
+    // Walk the same fixed steps as the live flight, checking the basket on
+    // each one (a whole preview segment is 0.5-1 m, enough to pass straight
+    // through the chains), and only record a point per segment.
+    let s = 'fly';
+    let bHit = null;
+    for (let k = 0; k < PREVIEW_SUBSTEPS; k++) {
+      s = stepThrow(f, FLIGHT_DT, wind);
+      const stepSpeed = Math.hypot(f.vel.x, f.vel.y, f.vel.z);
+      const contact = basketContact(f, f.pos, stepSpeed);
+      if (contact === 'in') {
+        bHit = 'in';
+        break;
+      }
+      if (contact) {
+        bHit = contact;
+        basketBounce(f.vel, contact);
+      }
+      if (guideTreeContact(f.pos, _previewOrigin)) {
+        treeStop = true;
+        break;
+      }
+      if (s === 'stop') break;
+    }
     if (bHit === 'in') {
       previewBasketHit = 'in';
       const by = (h.basketY || 0) + BASKET_ZONE.previewY;
@@ -3000,9 +3094,10 @@ function updatePreview() {
     previewPts[i * 3 + 2] = f.pos.z;
     count = i + 1;
     _previewLast.copy(f.pos);
-    if (s === 'stop') break;
+    if (s === 'stop' || treeStop) break;
   }
   previewCount = count;
+  landMarkTreeStop = treeStop;
   // Share landing carry with estimateCarry() so updateHud() skips a duplicate 480-step flight sim
   carryKey = key;
   carryCache = Math.hypot(_previewLast.x - thrower.position.x, _previewLast.z - thrower.position.z);
@@ -4887,7 +4982,10 @@ function launchNow() {
   resetTrail();
   releaseDiscToWorld();
   const f = makeFlight(disc.position);
+  f.basketLatch = false;
   throwState.flight = f;
+  throwState.flightAcc = 0;
+  throwState.stepPrev.copy(f.pos);
   throwState.pos.copy(f.pos);
   throwState.vel.copy(f.vel);
   throwState.launchPos.copy(f.pos);
@@ -6677,13 +6775,17 @@ function frame(now) {
   }
 
   if (throwState.flying && throwState.flight) {
-    const steps = Math.max(1, Math.ceil(dt / 0.008));
-    const sdt = dt / steps;
+    // Fixed steps from an accumulator (capped so a stalled tab can't
+    // fast-forward the whole flight in one frame).
+    throwState.flightAcc = Math.min((throwState.flightAcc || 0) + dt, 0.25);
+    const steps = Math.floor(throwState.flightAcc / FLIGHT_DT + 1e-6);
+    throwState.flightAcc = Math.max(0, throwState.flightAcc - steps * FLIGHT_DT);
     const hole = currentHole();
     let settled = false;
     for (let i = 0; i < steps && throwState.flying && !settled; i++) {
       const f = throwState.flight;
-      const hit = stepThrow(f, sdt);
+      throwState.stepPrev.copy(f.pos);
+      const hit = stepThrow(f);
       throwState.pos.copy(f.pos);
       throwState.vel.copy(f.vel);
       const px = throwState.pos.x;
@@ -6717,7 +6819,7 @@ function frame(now) {
       throwState.prevPos.copy(throwState.pos);
       throwState.hasPrevPos = true;
 
-      const bHit = checkBasketInteraction(throwState.pos, speed);
+      const bHit = basketContact(f, throwState.pos, speed);
       if (bHit === 'in') {
         impactVelTmp.copy(throwState.vel);
         triggerBasketSway(hole, impactVelTmp, 'in');
@@ -6734,9 +6836,7 @@ function frame(now) {
         impactVelTmp.copy(throwState.vel);
         triggerBasketSway(hole, impactVelTmp, 'chain_out');
         shakeAmt = Math.max(shakeAmt, 0.08);
-        throwState.vel.x *= -0.25;
-        throwState.vel.z *= -0.25;
-        throwState.vel.y *= 0.22;
+        basketBounce(throwState.vel, 'chain_out');
         f.vel.copy(throwState.vel);
         f.pos.copy(throwState.pos);
         playChains(throwState.pos);
@@ -6746,9 +6846,7 @@ function frame(now) {
         impactVelTmp.copy(throwState.vel);
         triggerBasketSway(hole, impactVelTmp, 'band');
         shakeAmt = Math.max(shakeAmt, 0.08);
-        throwState.vel.x *= -0.35;
-        throwState.vel.z *= -0.35;
-        throwState.vel.y = -1.2;
+        basketBounce(throwState.vel, 'band');
         f.vel.copy(throwState.vel);
         f.pos.copy(throwState.pos);
         playBandClang(throwState.pos);
@@ -6758,9 +6856,7 @@ function frame(now) {
         impactVelTmp.copy(throwState.vel);
         triggerBasketSway(hole, impactVelTmp, 'cage');
         shakeAmt = Math.max(shakeAmt, 0.08);
-        throwState.vel.x *= -0.30;
-        throwState.vel.z *= -0.30;
-        throwState.vel.y = 0.85;
+        basketBounce(throwState.vel, 'cage');
         f.vel.copy(throwState.vel);
         f.pos.copy(throwState.pos);
         playCagePing(throwState.pos);
@@ -6840,6 +6936,12 @@ function frame(now) {
           settled = true;
         }
       }
+    }
+    // Draw the disc between the last two physics steps so motion stays smooth
+    // when the display rate and the 120 Hz step rate don't line up.
+    if (throwState.flying && !settled && throwState.flight) {
+      const a = Math.min(1, throwState.flightAcc / FLIGHT_DT);
+      disc.position.lerpVectors(throwState.stepPrev, throwState.flight.pos, a);
     }
     updateTrail();
     const curFlightDist = Math.hypot(
