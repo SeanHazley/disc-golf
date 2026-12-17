@@ -197,7 +197,7 @@ function makeTextures() {
     ctx.fillRect(0, 0, s, s);
     const stripeW = s / 8;
     for (let i = 0; i < 8; i++) {
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.08)' : 'rgba(0, 0, 0, 0.08)';
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.055)' : 'rgba(0, 0, 0, 0.055)';
       ctx.fillRect(0, i * stripeW, s, stripeW);
     }
     addPixelNoise(ctx, s, 26, -2, 3, -3);
@@ -2580,6 +2580,72 @@ export function createWorld(scene) {
   });
   registerMoabMat(moabSandFairwayMat, 'desertSand', 'sandstoneBump');
 
+  // Each course gets its own fairway colour so the mown grass belongs to the
+  // place: golden in autumn Maple Hill, olive on the bayou, a mossy cleared
+  // trail (no mowing stripes) under the Brooktrails redwoods.
+  const FAIRWAY_LOOK = {
+    pumpkin: { tint: 0xffffff, fringe: 0x4a7a2a },
+    gargoyle: { tint: 0xe2f4d8, fringe: 0x356a2a },
+    maple: { tint: 0xf4ecc8, fringe: 0x5a7330 },
+    echo: { tint: 0xf8fbe8, fringe: 0x5c8436 },
+    milo: { tint: 0xeef8e0, fringe: 0x50803a },
+    turtle: { tint: 0xd6dab0, fringe: 0x4a5c2c },
+    brook: { tint: 0x77714c, fringe: 0x3a3422, plain: true },
+  };
+  const fairwayMatCache = {};
+  const fairwayMatFor = (cid) => {
+    if (fairwayMatCache[cid]) return fairwayMatCache[cid];
+    const look = FAIRWAY_LOOK[cid];
+    let mat = fairwayMat;
+    if (look && (look.tint !== 0xffffff || look.plain)) {
+      mat = fairwayMat.clone();
+      mat.color.setHex(look.tint);
+      if (look.plain) {
+        const t = tex.greenTex.clone();
+        t.wrapS = t.wrapT = THREE.RepeatWrapping;
+        t.repeat.set(3, 10);
+        t.needsUpdate = true;
+        mat.map = t;
+      }
+    }
+    return (fairwayMatCache[cid] = mat);
+  };
+  // Soft fringe: a slightly wider strip under the fairway that fades out at
+  // its edges, so mown grass blends into the rough instead of ending on a
+  // hard ruler-straight line.
+  const fringeAlpha = (() => {
+    const c = document.createElement('canvas');
+    c.width = 64;
+    c.height = 4;
+    const ctx = c.getContext('2d');
+    const g = ctx.createLinearGradient(0, 0, 64, 0);
+    g.addColorStop(0, '#000');
+    g.addColorStop(0.3, '#fff');
+    g.addColorStop(0.7, '#fff');
+    g.addColorStop(1, '#000');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, 64, 4);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.NoColorSpace;
+    return t;
+  })();
+  const fringeMatCache = {};
+  const fringeMatFor = (cid) => {
+    const look = FAIRWAY_LOOK[cid];
+    if (!look) return null;
+    return (fringeMatCache[cid] ||= new THREE.MeshStandardMaterial({
+      color: look.fringe,
+      alphaMap: fringeAlpha,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+      roughness: 0.95,
+      polygonOffset: true,
+      polygonOffsetFactor: -0.5,
+      polygonOffsetUnits: -0.5,
+    }));
+  };
+
   for (const h of ALL_HOLES) {
     const cid = courseIdForHole(h);
     const cg = courseGroups[cid];
@@ -2589,7 +2655,8 @@ export function createWorld(scene) {
       ? h.surface === 'sand'
         ? moabSandFairwayMat
         : moabSlickrockFairwayMat
-      : fairwayMat;
+      : fairwayMatFor(cid);
+    const fringeMat = isMoab ? null : fringeMatFor(cid);
     const fairwayY = isMoab ? 0.015 : 0.012;
 
     for (let i = 0; i < pts.length - 1; i++) {
@@ -2608,6 +2675,15 @@ export function createWorld(scene) {
       fairwayMesh.position.set((ax + bx) / 2, fairwayY, (az + bz) / 2);
       fairwayMesh.receiveShadow = true;
       cg.add(fairwayMesh);
+      if (fringeMat) {
+        const fringe = new THREE.Mesh(new THREE.PlaneGeometry(h.fairway * 1.6 + 7, len + 4), fringeMat);
+        fringe.rotation.x = -Math.PI / 2;
+        fringe.rotation.z = segYaw;
+        fringe.position.set((ax + bx) / 2, fairwayY - 0.004, (az + bz) / 2);
+        fringe.receiveShadow = true;
+        fringe.renderOrder = -1;
+        cg.add(fringe);
+      }
     }
 
     // Smooth dogleg corner joint cap so multi-leg fairways never leave a V-notch
@@ -5259,7 +5335,7 @@ export function createWorld(scene) {
     dummy.scale.setScalar(0.75 + rng() * 0.75);
     dummy.updateMatrix();
     tufts.setMatrixAt(placed, dummy.matrix);
-    tuftCol.setHSL(0.24 + (rng() - 0.5) * 0.05, 0.48 + rng() * 0.14, 0.28 + rng() * 0.10);
+    tuftCol.setHSL(0.24 + (rng() - 0.5) * 0.05, 0.48 + rng() * 0.14, 0.28 + rng() * 0.10, THREE.SRGBColorSpace);
     tufts.setColorAt(placed, tuftCol);
     placed += 1;
   }
@@ -6127,6 +6203,7 @@ export function createWorld(scene) {
         group.add(hill);
       }
       buildCourseAo(id);
+      scatterGroundDetail(id, group);
       batchStaticCourseGroup(group);
       buildColliderGrid(id);
       };
@@ -6291,6 +6368,436 @@ export function createWorld(scene) {
   // Collapses ~45,000+ static scene meshes into ~60-140 instanced draw calls per course
   // while preserving exact positions, rotations, scales, wind shaders, and frustum culling!
   // -------------------------------------------------------------------------
+  // 12b. Ground detail: grass tufts, flowers, leaf litter, pebbles and soft
+  // colour patches scattered through the rough beside every hole, themed per
+  // course, so the ground near the player isn't one flat colour. All instanced
+  // (a handful of draw calls per course) and kept off fairways, greens, tee
+  // pads, water and paths.
+  const GROUND_DETAIL = {
+    pumpkin: {
+      tufts: 2000, tuftHsl: [0.24, 0.5, 0.29], tuftScale: 1,
+      flowers: 420, flowerCols: [0xffe244, 0xfff6e0, 0xf3a73b],
+      litter: 500, litterCols: [0x6b4a26, 0x84602e, 0x5a4a22],
+      pebbles: 60, pebbleCol: 0x8a8576,
+      patches: 140, patchCols: [0x5f8a34, 0x3c5f20, 0x6e7a3a],
+    },
+    gargoyle: {
+      tufts: 2400, tuftHsl: [0.29, 0.58, 0.25], tuftScale: 1.35,
+      flowers: 360, flowerCols: [0xe8344a, 0xff8a2a, 0xf25ca8, 0xfff2f6],
+      litter: 260, litterCols: [0x3e5a22, 0x5c4a24],
+      pebbles: 40, pebbleCol: 0x6f7468,
+      patches: 150, patchCols: [0x2f6a2c, 0x4c8a34, 0x24502a],
+    },
+    maple: {
+      tufts: 1700, tuftHsl: [0.2, 0.46, 0.3], tuftScale: 1,
+      flowers: 160, flowerCols: [0x9a7ad8, 0xfff2d0],
+      litter: 1800, litterCols: [0xd8641e, 0xc23a1c, 0xe8a628, 0x9c4a1c, 0xf0c040],
+      pebbles: 60, pebbleCol: 0x8a8576,
+      patches: 150, patchCols: [0x8a7a34, 0x6a7a2c, 0x9a5a28],
+    },
+    moab: {
+      tufts: 700, tuftHsl: [0.13, 0.42, 0.5], tuftScale: 0.85,
+      flowers: 90, flowerCols: [0xe0402a, 0xf2c23a],
+      litter: 0, litterCols: [],
+      pebbles: 520, pebbleCol: 0x9c4a2c,
+      patches: 120, patchCols: [0xd88a5a, 0x9a3c22, 0xc9a070],
+    },
+    echo: {
+      tufts: 2000, tuftHsl: [0.25, 0.5, 0.3], tuftScale: 1,
+      flowers: 520, flowerCols: [0x5a6ee0, 0x8a72e0, 0xfff8f0, 0xffd640],
+      litter: 260, litterCols: [0x7a6a3a, 0x5a4a28],
+      pebbles: 160, pebbleCol: 0xb5ab94,
+      patches: 140, patchCols: [0x7aa04a, 0x4a7a2c, 0x9aa060],
+    },
+    milo: {
+      tufts: 2400, tuftHsl: [0.23, 0.5, 0.31], tuftScale: 1.25,
+      flowers: 460, flowerCols: [0xfffbe8, 0xffe060, 0xb07ae0],
+      litter: 380, litterCols: [0x7a5a2a, 0x5c4a26, 0x3e4a20],
+      pebbles: 140, pebbleCol: 0x8e8a80,
+      patches: 150, patchCols: [0x6a9a40, 0x3e6a2a, 0x9aa858],
+    },
+    turtle: {
+      tufts: 2000, tuftHsl: [0.21, 0.42, 0.26], tuftScale: 1.2,
+      flowers: 260, flowerCols: [0x8a5ad8, 0xfff2f6, 0xffc23a],
+      litter: 900, litterCols: [0x5a4a26, 0x6e5a2c, 0x46381e],
+      pebbles: 40, pebbleCol: 0x6a6450,
+      patches: 170, patchCols: [0x3e3a24, 0x55602e, 0x6e7a3a],
+    },
+    brook: {
+      tufts: 500, tuftHsl: [0.27, 0.45, 0.24], tuftScale: 0.9,
+      flowers: 160, flowerCols: [0xfff6f8, 0xf6d6e6],
+      litter: 2400, litterCols: [0x9a4a24, 0x7a3a1c, 0xb0602c, 0x5a3418],
+      pebbles: 120, pebbleCol: 0x6e7262,
+      patches: 280, patchCols: [0x3e6a2a, 0x5a3a20, 0x4c5a2a, 0x2e4a22],
+      clover: 900,
+    },
+  };
+
+  let _detailAssets = null;
+  function groundDetailAssets() {
+    if (_detailAssets) return _detailAssets;
+    // A clump of seven thin blades splaying outward from a small base, so it
+    // reads as a grass tuft rather than a cone.
+    const tuftVerts = [];
+    const BLADES = 7;
+    for (let i = 0; i < BLADES; i++) {
+      const a = (i / BLADES) * Math.PI * 2 + (i % 2) * 0.4;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const h = 0.26 + ((i * 37) % 11) / 11 * 0.2;
+      const baseR = 0.03;
+      const splay = 0.1 + ((i * 53) % 7) / 7 * 0.1;
+      const w = 0.028;
+      // Base edge perpendicular to the blade's outward direction.
+      const bx = ca * baseR, bz = sa * baseR;
+      const px = -sa * w, pz = ca * w;
+      const tx = ca * (baseR + splay), tz = sa * (baseR + splay);
+      const mx = ca * (baseR + splay * 0.45), mz = sa * (baseR + splay * 0.45);
+      // Two segments per blade (base→middle→tip) so it curves outward.
+      tuftVerts.push(
+        bx - px, 0, bz - pz, bx + px, 0, bz + pz, mx + px * 0.6, h * 0.55, mz + pz * 0.6,
+        bx - px, 0, bz - pz, mx + px * 0.6, h * 0.55, mz + pz * 0.6, mx - px * 0.6, h * 0.55, mz - pz * 0.6,
+        mx - px * 0.6, h * 0.55, mz - pz * 0.6, mx + px * 0.6, h * 0.55, mz + pz * 0.6, tx, h, tz
+      );
+    }
+    const tuft = new THREE.BufferGeometry();
+    tuft.setAttribute('position', new THREE.Float32BufferAttribute(tuftVerts, 3));
+    tuft.computeVertexNormals();
+
+    // Five-petal flower head on a short stalk.
+    const flower = new THREE.CircleGeometry(0.075, 5);
+    flower.rotateX(-Math.PI / 2);
+    const leaf = new THREE.CircleGeometry(0.12, 5);
+    leaf.rotateX(-Math.PI / 2);
+    leaf.scale(1, 1, 0.55);
+    const pebble = new THREE.DodecahedronGeometry(0.16, 0);
+    const clover = new THREE.CircleGeometry(0.32, 7);
+    clover.rotateX(-Math.PI / 2);
+    const patch = new THREE.CircleGeometry(1, 18);
+    patch.rotateX(-Math.PI / 2);
+
+    const softCanvas = document.createElement('canvas');
+    softCanvas.width = softCanvas.height = 64;
+    const sctx = softCanvas.getContext('2d');
+    const grad = sctx.createRadialGradient(32, 32, 4, 32, 32, 32);
+    grad.addColorStop(0, '#fff');
+    grad.addColorStop(0.55, '#aaa');
+    grad.addColorStop(1, '#000');
+    sctx.fillStyle = grad;
+    sctx.fillRect(0, 0, 64, 64);
+    const softAlpha = new THREE.CanvasTexture(softCanvas);
+    softAlpha.colorSpace = THREE.NoColorSpace;
+
+    const tuftMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.86 });
+    applyWindShader(tuftMat, 0.12);
+    const flowerMat = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.6, emissive: 0x222222 });
+    applyWindShader(flowerMat, 0.06);
+    const litterMat = new THREE.MeshStandardMaterial({
+      side: THREE.DoubleSide,
+      roughness: 0.9,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    });
+    const pebbleMat = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
+    const patchMat = new THREE.MeshStandardMaterial({
+      alphaMap: softAlpha,
+      transparent: true,
+      opacity: 0.5,
+      depthWrite: false,
+      roughness: 0.95,
+      polygonOffset: true,
+      polygonOffsetFactor: -0.25,
+      polygonOffsetUnits: -0.25,
+    });
+    _detailAssets = { tuft, flower, leaf, pebble, clover, patch, tuftMat, flowerMat, litterMat, pebbleMat, patchMat };
+    return _detailAssets;
+  }
+
+  // Soft sun shafts slanting through the canopy on the forest courses.
+  const LIGHT_SHAFTS = {
+    brook: { count: 40, color: 0xffd9a0, opacity: 0.22 },
+    gargoyle: { count: 22, color: 0xf2ffd0, opacity: 0.14 },
+    turtle: { count: 20, color: 0xfff0c0, opacity: 0.14 },
+  };
+  let _shaftTex = null;
+  function addLightShafts(cid, group) {
+    const cfg = LIGHT_SHAFTS[cid];
+    const course = COURSE.COURSES && COURSE.COURSES[cid];
+    if (!cfg || !course || !group) return;
+    if (!_shaftTex) {
+      const c = document.createElement('canvas');
+      c.width = 64;
+      c.height = 256;
+      const ctx = c.getContext('2d');
+      const v = ctx.createLinearGradient(0, 0, 0, 256);
+      v.addColorStop(0, 'rgba(255,255,255,0)');
+      v.addColorStop(0.25, 'rgba(255,255,255,0.9)');
+      v.addColorStop(0.8, 'rgba(255,255,255,0.6)');
+      v.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = v;
+      ctx.fillRect(0, 0, 64, 256);
+      // Fade the sides so each shaft is a soft beam, not a card.
+      ctx.globalCompositeOperation = 'destination-in';
+      const h = ctx.createLinearGradient(0, 0, 64, 0);
+      h.addColorStop(0, 'rgba(0,0,0,0)');
+      h.addColorStop(0.5, 'rgba(0,0,0,1)');
+      h.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = h;
+      ctx.fillRect(0, 0, 64, 256);
+      _shaftTex = new THREE.CanvasTexture(c);
+    }
+    const mat = new THREE.MeshBasicMaterial({
+      map: _shaftTex,
+      color: cfg.color,
+      transparent: true,
+      opacity: cfg.opacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: true,
+    });
+    const geo = new THREE.PlaneGeometry(1, 1);
+    geo.translate(0, 0.5, 0);
+    let seed = 0x5bd1e995;
+    for (let i = 0; i < cid.length; i++) seed = Math.imul(seed ^ cid.charCodeAt(i), 0x27d4eb2d) >>> 0;
+    const rnd = mulberry32(seed);
+    const holes = course.holes;
+    for (let i = 0; i < cfg.count; i++) {
+      const h = holes[Math.floor(rnd() * holes.length)];
+      const pts = h._pts || (h._pts = holePath(h));
+      const k = Math.floor(rnd() * (pts.length - 1));
+      const a = pts[k], b = pts[k + 1];
+      const t = 0.1 + rnd() * 0.8;
+      const len = Math.hypot(b[0] - a[0], b[2] - a[2]) || 1;
+      const ux = (b[0] - a[0]) / len, uz = (b[2] - a[2]) / len;
+      const off = (rnd() < 0.5 ? -1 : 1) * (h.fairway * 0.95 + 3 + rnd() * 10);
+      const x = a[0] + (b[0] - a[0]) * t - uz * off;
+      const z = a[2] + (b[2] - a[2]) * t + ux * off;
+      const width = 2.2 + rnd() * 3.5;
+      const height = 18 + rnd() * 8;
+      const shaft = new THREE.Group();
+      for (const yaw of [0, Math.PI / 2]) {
+        const m = new THREE.Mesh(geo, mat);
+        m.scale.set(width, height, 1);
+        m.rotation.y = yaw;
+        m.renderOrder = 2;
+        m.userData.noBatch = true;
+        shaft.add(m);
+      }
+      // All shafts lean the same way, as if from one low sun.
+      shaft.rotation.set(0, 0.6, -0.42);
+      shaft.position.set(x, -1, z);
+      shaft.userData.noBatch = true;
+      group.add(shaft);
+    }
+  }
+
+  // Leaves (or redwood needles) drifting down through the air. Motion runs in
+  // the vertex shader off the shared wind clock, so it costs nothing per frame.
+  const FALLING_LEAVES = {
+    maple: { count: 520, cols: [0xe0661e, 0xc8381a, 0xf0b02a, 0xa84a1c], size: 0.13 },
+    brook: { count: 220, cols: [0xa0522a, 0x7a3e1c, 0xc06a30], size: 0.09 },
+    turtle: { count: 140, cols: [0x7a6a30, 0x5a4a22], size: 0.11 },
+    pumpkin: { count: 120, cols: [0x8a6a2c, 0x6e5426], size: 0.11 },
+  };
+  function addFallingLeaves(cid, group) {
+    const cfg = FALLING_LEAVES[cid];
+    const course = COURSE.COURSES && COURSE.COURSES[cid];
+    if (!cfg || !course || !group) return;
+    const geo = new THREE.CircleGeometry(cfg.size, 5);
+    geo.scale(1, 0.55, 1);
+    const mat = new THREE.MeshLambertMaterial({ side: THREE.DoubleSide });
+    mat.customProgramCacheKey = () => 'leaffall_v1';
+    mat.onBeforeCompile = (shader) => {
+      shader.uniforms.uTime = foliageWindUniforms.uTime;
+      shader.vertexShader = 'uniform float uTime;\n' + shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        #ifdef USE_INSTANCING
+        vec3 ip = instanceMatrix[3].xyz;
+        float ph = fract(sin(dot(ip.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        float spin = uTime * (1.1 + ph * 1.8) + ph * 6.2832;
+        float cs = cos(spin), sn = sin(spin);
+        transformed = vec3(transformed.x * cs - transformed.z * sn, transformed.y, transformed.x * sn + transformed.z * cs);
+        float c2 = cos(spin * 0.7), s2 = sin(spin * 0.7);
+        transformed = vec3(transformed.x, transformed.y * c2 - transformed.z * s2, transformed.y * s2 + transformed.z * c2);
+        float fallY = mod(ip.y - uTime * (0.55 + ph * 0.45), 13.0);
+        transformed.y += fallY - ip.y;
+        transformed.x += sin(uTime * 0.8 + ph * 10.0) * 0.9;
+        transformed.z += cos(uTime * 0.6 + ph * 7.0) * 0.7;
+        #endif`
+      );
+    };
+    let seed = 0x1b873593;
+    for (let i = 0; i < cid.length; i++) seed = Math.imul(seed ^ cid.charCodeAt(i), 0xcc9e2d51) >>> 0;
+    const rnd = mulberry32(seed);
+    const mesh = new THREE.InstancedMesh(geo, mat, cfg.count);
+    const m = new THREE.Matrix4();
+    const c = new THREE.Color();
+    const holes = course.holes;
+    for (let i = 0; i < cfg.count; i++) {
+      const h = holes[Math.floor(rnd() * holes.length)];
+      const pts = h._pts || (h._pts = holePath(h));
+      const k = Math.floor(rnd() * (pts.length - 1));
+      const a = pts[k], b = pts[k + 1];
+      const t = rnd();
+      const ang = rnd() * Math.PI * 2;
+      const r = rnd() * (h.fairway + 18);
+      m.makeTranslation(a[0] + (b[0] - a[0]) * t + Math.cos(ang) * r, rnd() * 13, a[2] + (b[2] - a[2]) * t + Math.sin(ang) * r);
+      mesh.setMatrixAt(i, m);
+      c.setHex(cfg.cols[Math.floor(rnd() * cfg.cols.length)]);
+      mesh.setColorAt(i, c);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.userData.noBatch = true;
+    group.add(mesh);
+  }
+
+  function scatterGroundDetail(cid, group) {
+    addLightShafts(cid, group);
+    addFallingLeaves(cid, group);
+    const cfg = GROUND_DETAIL[cid];
+    const course = COURSE.COURSES && COURSE.COURSES[cid];
+    if (!cfg || !course || !group) return;
+    const holes = course.holes;
+    const A = groundDetailAssets();
+    let seed = 0x9e3779b9;
+    for (let i = 0; i < cid.length; i++) seed = Math.imul(seed ^ cid.charCodeAt(i), 0x85ebca6b) >>> 0;
+    const rnd = mulberry32(seed);
+
+    // Segment table for sampling positions beside fairways, weighted by length.
+    const segs = [];
+    let total = 0;
+    for (const h of holes) {
+      const pts = h._pts || (h._pts = holePath(h));
+      for (let i = 0; i < pts.length - 1; i++) {
+        const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][2] - pts[i][2]);
+        segs.push({ h, a: pts[i], b: pts[i + 1], len, acc: (total += len) });
+      }
+    }
+    if (!total) return;
+
+    // On a fairway, green, tee pad or water/path → no detail there.
+    const blocked = (x, z, pad) => {
+      if (isInWater(x, z) || isOnPavement(x, z)) return true;
+      for (const h of holes) {
+        let dx = x - h.basket[0], dz = z - h.basket[2];
+        if (dx * dx + dz * dz < 64) return true;
+        dx = x - h.tee[0]; dz = z - h.tee[2];
+        if (dx * dx + dz * dz < 9) return true;
+        const pts = h._pts;
+        const lim = h.fairway * 0.8 + pad;
+        const lim2 = lim * lim;
+        for (let i = 0; i < pts.length - 1; i++) {
+          if (distToSegSq(x, z, pts[i][0], pts[i][2], pts[i + 1][0], pts[i + 1][2]).d2 < lim2) return true;
+        }
+      }
+      return false;
+    };
+
+    // A point in the rough: beside a fairway (mostly close to its edge), or
+    // around a basket or tee, where the camera spends most of its time.
+    const sample = (spread) => {
+      const r = rnd();
+      if (r < 0.14) {
+        const h = holes[Math.floor(rnd() * holes.length)];
+        const c = rnd() < 0.6 ? h.basket : h.tee;
+        const ang = rnd() * Math.PI * 2;
+        const d = 4 + rnd() * spread;
+        return [c[0] + Math.cos(ang) * d, c[2] + Math.sin(ang) * d];
+      }
+      const want = rnd() * total;
+      let s = segs[0];
+      for (const sg of segs) { if (sg.acc >= want) { s = sg; break; } }
+      const t = rnd();
+      const ux = (s.b[0] - s.a[0]) / (s.len || 1);
+      const uz = (s.b[2] - s.a[2]) / (s.len || 1);
+      const side = rnd() < 0.5 ? -1 : 1;
+      const off = s.h.fairway * 0.8 + 0.4 + Math.pow(rnd(), 1.6) * spread;
+      return [s.a[0] + ux * s.len * t - uz * off * side, s.a[2] + uz * s.len * t + ux * off * side];
+    };
+
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    const fill = (geo, mat, baseCount, place, { shadow = false, pad = 0.3, spread = 18, density = 2.2 } = {}) => {
+      const count = Math.round(baseCount * density);
+      if (!count) return;
+      const mesh = new THREE.InstancedMesh(geo, mat, count);
+      let n = 0;
+      for (let tries = 0; n < count && tries < count * 4; tries++) {
+        const [x, z] = sample(spread);
+        if (blocked(x, z, pad)) continue;
+        dummy.position.set(x, 0, z);
+        dummy.rotation.set(0, rnd() * Math.PI * 2, 0);
+        dummy.scale.setScalar(1);
+        place(dummy, col);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(n, dummy.matrix);
+        mesh.setColorAt(n, col);
+        n += 1;
+      }
+      mesh.count = n;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.computeBoundingSphere();
+      mesh.castShadow = shadow;
+      mesh.receiveShadow = true;
+      mesh.userData.noBatch = true;
+      group.add(mesh);
+    };
+    const pick = (arr) => arr[Math.floor(rnd() * arr.length)];
+
+    // Soft colour patches first (lowest layer), wider spread.
+    fill(A.patch, A.patchMat, cfg.patches, (d, c) => {
+      const r = 1.4 + rnd() * 3.2;
+      d.position.y = 0.006;
+      d.scale.set(r, 1, r * (0.55 + rnd() * 0.45));
+      c.setHex(pick(cfg.patchCols));
+    }, { pad: 0.2, spread: 26, density: 1.4 });
+
+    if (cfg.clover) {
+      fill(A.clover, A.litterMat, cfg.clover, (d, c) => {
+        d.position.y = 0.03 + rnd() * 0.03;
+        d.scale.setScalar(0.35 + rnd() * 0.6);
+        c.setHSL(0.26 + (rnd() - 0.5) * 0.04, 0.42, 0.2 + rnd() * 0.06, THREE.SRGBColorSpace);
+      }, { spread: 14 });
+    }
+
+    fill(A.leaf, A.litterMat, cfg.litter, (d, c) => {
+      d.position.y = 0.02 + rnd() * 0.02;
+      d.rotation.x = (rnd() - 0.5) * 0.4;
+      d.scale.setScalar(0.7 + rnd() * 0.8);
+      c.setHex(pick(cfg.litterCols));
+      c.offsetHSL(0, 0, (rnd() - 0.5) * 0.06);
+    }, { pad: 0.1, spread: 16 });
+
+    const [th, ts, tl] = cfg.tuftHsl;
+    fill(A.tuft, A.tuftMat, cfg.tufts, (d, c) => {
+      d.rotation.z = (rnd() - 0.5) * 0.2;
+      d.scale.setScalar((0.7 + rnd() * 0.8) * cfg.tuftScale);
+      d.scale.y *= 0.8 + rnd() * 0.5;
+      c.setHSL(th + (rnd() - 0.5) * 0.05, ts + (rnd() - 0.5) * 0.14, tl + (rnd() - 0.5) * 0.1, THREE.SRGBColorSpace);
+    }, { pad: 0.2, spread: 14 });
+
+    fill(A.flower, A.flowerMat, cfg.flowers, (d, c) => {
+      d.position.y = 0.12 + rnd() * 0.22;
+      d.rotation.x = (rnd() - 0.5) * 0.3;
+      d.scale.setScalar(0.8 + rnd() * 0.7);
+      c.setHex(pick(cfg.flowerCols));
+    }, { pad: 0.6, spread: 16 });
+
+    fill(A.pebble, A.pebbleMat, cfg.pebbles, (d, c) => {
+      const sc = 0.5 + Math.pow(rnd(), 2) * 2.2;
+      d.position.y = 0.02 * sc;
+      d.rotation.set(rnd() * 3, rnd() * 3, rnd() * 3);
+      d.scale.set(sc, sc * (0.45 + rnd() * 0.3), sc * (0.8 + rnd() * 0.4));
+      c.setHex(cfg.pebbleCol);
+      c.offsetHSL(0, 0, (rnd() - 0.5) * 0.12);
+    }, { pad: 0.6, spread: 18, density: 1.5 });
+  }
+
   function batchStaticCourseGroup(group) {
     group.updateMatrixWorld(true);
     const candidates = [];
@@ -6482,6 +6989,7 @@ export function createWorld(scene) {
   }
 
   for (const cid of MAIN_COURSE_IDS) {
+    scatterGroundDetail(cid, courseGroups[cid]);
     batchStaticCourseGroup(courseGroups[cid]);
   }
 
